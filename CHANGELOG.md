@@ -8,6 +8,8 @@ or `config-breaking`.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-07
+
 Impact: release-path
 
 ### Fixed
@@ -29,11 +31,60 @@ Impact: release-path
   screen's frames and then the outer one's. A malformed expectation stops the canary
   before any step runs.
 
+### Security
+
+- opentelemetry-api 1.45.2 in the runtime lock (`requirements.txt`, which reaches it
+  through google-api-core; Dependabot, #36):
+  [GHSA-xcq7-p3pf-p88h](https://github.com/advisories/GHSA-xcq7-p3pf-p88h) (medium,
+  unbounded `tracestate` parsing, fixed in 1.45.1) and
+  [GHSA-mf5v-w3w3-f6cg](https://github.com/advisories/GHSA-mf5v-w3w3-f6cg) (medium,
+  quadratic-time `traceparent` parsing, fixed in 1.45.2).
+
+### Changed
+
+- The runtime lock takes google-api-python-client 2.202.0 and google-auth 2.63.1, inside
+  the `android` extra's ranges; the checks lock takes PyYAML 6.0.4, the dist lock hatchling
+  1.33.0 and the lint lock ruff 0.17.6 (Dependabot, #43).
+- Actions (Dependabot, #42): actions/setup-python 7.1.0 (every job, through job-setup);
+  actions/setup-java 6.3.0 and gradle/actions/setup-gradle 6.4.1 (`android-publish.yml`);
+  sigstore/cosign-installer 4.1.3, which installs cosign 3.1.4 (`android-publish.yml`,
+  `ios-source-archive.yml`, `release.yml`); github/codeql-action 4.39.4,
+  actions/dependency-review-action 5.0.1 and ossf/scorecard-action 2.6.0. From setup-java
+  6.3 on, Java compiler output is no longer turned into pull request annotations; the build
+  log is unchanged.
+
 ### App actions required
 
-None: no config, caller, switch or secret changes. With `IOS_UPLOAD_LISTING` on, the next
-tag run sets the App Store subtitle to APPSTORE.md's when they differ, so check that
-section (or a validation run's store plan) before tagging.
+None: no config, caller, switch or secret changes. Dependabot's store-release bump moves
+the callers' pins and version comments; as a `release-path` release, validate it
+([how apps receive a release](docs/release-process.md#how-apps-receive-a-release)). With
+`IOS_UPLOAD_LISTING` on, the next tag run sets the App Store subtitle to APPSTORE.md's when
+they differ, so check that section (or a validation run's store plan) before tagging.
+
+### Verification
+
+- CI on `main` at `93bdb7750930ea909d2a2a0d76fadb3d20363588`, the code this release tags
+  (the release commit changes only this file, `__version__`, and the version in the
+  examples' and templates' rendered callers and config header):
+  [CI 47866194790](https://github.com/apoorvdarshan/store-release/actions/runs/47866194790)
+  (`test (stdlib)`, `test (strict)`, `test (macos)`, `lint`, `package`, `workflows`, and the
+  advisory `canary (fud-ai)`, which ran the store checks on fud-ai's `main` and passes
+  again),
+  [CodeQL 47866194687](https://github.com/apoorvdarshan/store-release/actions/runs/47866194687)
+  (`Analyze (python)`, `Analyze (actions)`) and
+  [Fuzz 47866194813](https://github.com/apoorvdarshan/store-release/actions/runs/47866194813).
+  `release.yml` checks the required ones again on the release commit.
+- The subtitle upload (#44) has 16 new tests against a mocked App Store Connect client:
+  how the editable app info is chosen, differ-only writes, `WAITING_FOR_REVIEW` re-runs, the
+  30-character cap and the store plan. Breaking each of these checks on purpose failed a
+  test. No test calls App Store Connect.
+- Re-run probe: not run again. `probe-rerun.yml` and `probe-inner.yml` are unchanged since
+  the v0.1.0 results ([docs/rerun.md](docs/rerun.md#results)); the reusable workflows changed
+  only in action pins, and the callers call the same jobs the same way.
+- No app validation dispatches yet: each app moves to v0.6.1 in its own Dependabot pull
+  request, validated there
+  ([how apps receive a release](docs/release-process.md#how-apps-receive-a-release)). A
+  defect they find ships as v0.6.2 (tags never move).
 
 ## [0.6.0] - 2026-11-26
 
@@ -527,7 +578,11 @@ No switch, secret or variable changes.
   migration PR, the next phase; they have not run yet. A defect they find ships as
   v0.1.1 (tags never move).
 
-[Unreleased]: https://github.com/apoorvdarshan/store-release/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/apoorvdarshan/store-release/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/apoorvdarshan/store-release/releases/tag/v0.6.1
+[0.6.0]: https://github.com/apoorvdarshan/store-release/releases/tag/v0.6.0
+[0.5.1]: https://github.com/apoorvdarshan/store-release/releases/tag/v0.5.1
+[0.5.0]: https://github.com/apoorvdarshan/store-release/releases/tag/v0.5.0
 [0.4.0]: https://github.com/apoorvdarshan/store-release/releases/tag/v0.4.0
 [0.3.0]: https://github.com/apoorvdarshan/store-release/releases/tag/v0.3.0
 [0.2.0]: https://github.com/apoorvdarshan/store-release/releases/tag/v0.2.0
