@@ -56,7 +56,47 @@ class Canary:
             print(f"::error title=canary::{message}")
 
 
+def expected_sizes(spec: Any) -> list[tuple[int, int]]:
+    """Each staged frame's expected (width, height), in file name order.
+
+    spec is [frames, width, height], or a list of them in file name order for a set
+    that holds more than one size (the iPhone Duo set holds the inner and the outer
+    screen). Raises ValueError for anything else.
+    """
+    runs = spec if isinstance(spec, list) and spec and isinstance(spec[0], list) else [spec]
+    sizes: list[tuple[int, int]] = []
+    for run_spec in runs:
+        if not (isinstance(run_spec, list) and len(run_spec) == 3
+                and all(type(value) is int and value > 0 for value in run_spec)):
+            raise ValueError(f"expected [frames, width, height] of positive integers, got {run_spec!r}")
+        count, width, height = run_spec
+        sizes.extend([(width, height)] * count)
+    return sizes
+
+
+def check_staged(canary: Canary, staged: Path, expectations: dict[str, Any]) -> None:
+    """Each expected set: its frame count, each frame's size and, on the App Store, no alpha."""
+    for folder, spec in (expectations.get("screenshots") or {}).items():
+        sizes = expected_sizes(spec)
+        files = sorted((staged / folder).glob("*.png"))
+        canary.expect(len(files) == len(sizes), f"{folder}: {len(files)} staged frame(s), expected {len(sizes)}")
+        for index, path in enumerate(files):
+            found_width, found_height, colour = png_header(path)
+            # A frame past the expected count is compared with the last expected size.
+            width, height = sizes[min(index, len(sizes) - 1)]
+            canary.expect((found_width, found_height) == (width, height),
+                          f"{folder}/{path.name} is {found_width}x{found_height}, expected {width}x{height}")
+            if folder.startswith("ios/"):
+                canary.expect(colour == 2, f"{folder}/{path.name} is RGB without alpha (colour type {colour})")
+
+
 def run(app_root: Path, expectations: dict[str, Any], work: Path) -> int:
+    for folder, spec in (expectations.get("screenshots") or {}).items():
+        try:
+            expected_sizes(spec)
+        except ValueError as exc:
+            print(f"error: canary expectations, screenshots {folder!r}: {exc}", file=sys.stderr)
+            return 1
     canary = Canary(app_root, work)
     meta = work / "store-meta"
     canary.step("Print gates", "print-switches", "--platform", "all")
@@ -89,15 +129,7 @@ def run(app_root: Path, expectations: dict[str, Any], work: Path) -> int:
     staged = work / "staged-for-upload"
     if canary.step("Stage every screenshot set for upload", "screenshots", "stage", "--platform", "all", "--out",
                    str(staged), env={"STORE_UPLOAD_SCREENSHOTS": "true"}):
-        for folder, (count, width, height) in (expectations.get("screenshots") or {}).items():
-            files = sorted((staged / folder).glob("*.png"))
-            canary.expect(len(files) == count, f"{folder}: {len(files)} staged frame(s), expected {count}")
-            for path in files:
-                found_width, found_height, colour = png_header(path)
-                canary.expect((found_width, found_height) == (width, height),
-                              f"{folder}/{path.name} is {found_width}x{found_height}, expected {width}x{height}")
-                if folder.startswith("ios/"):
-                    canary.expect(colour == 2, f"{folder}/{path.name} is RGB without alpha (colour type {colour})")
+        check_staged(canary, staged, expectations)
     if canary.failures:
         print(f"canary: {len(canary.failures)} failure(s):")
         for failure in canary.failures:
