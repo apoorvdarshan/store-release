@@ -1618,5 +1618,62 @@ class NoHardCodedAppTests(unittest.TestCase):
         self.assertEqual(found, [])
 
 
+class CanaryExpectationTests(unittest.TestCase):
+    """The canary's screenshot expectations: one size per set, or runs of sizes in file name order."""
+
+    def test_expected_sizes(self) -> None:
+        from store_release import canary  # noqa: PLC0415
+
+        self.assertEqual(canary.expected_sizes([2, 10, 20]), [(10, 20), (10, 20)])
+        self.assertEqual(canary.expected_sizes([[1, 30, 40], [2, 10, 20]]), [(30, 40), (10, 20), (10, 20)])
+        for bad in ([], [8, 1290], [[5, 1, 2], 3], [0, 1, 2], [1, -2, 3], [True, 1, 2], [1.0, 2, 3], [[]], "8x1290"):
+            with self.subTest(spec=bad), self.assertRaises(ValueError):
+                canary.expected_sizes(bad)
+
+    def test_each_staged_frame_is_checked_in_file_name_order(self) -> None:
+        from store_release import canary  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as tmp:
+            staged = Path(tmp)
+            for name, (width, height) in (("01-inner.png", (30, 40)), ("02-outer.png", (10, 20)),
+                                          ("03-outer.png", (10, 20))):
+                pngs.write(staged / "ios" / "duo" / name, pngs.rgb(width, height))
+            pngs.write(staged / "play" / "phone" / "01-home.png", pngs.rgba(10, 20))
+            check = canary.Canary(staged, staged)
+            with redirect_stdout(io.StringIO()):
+                canary.check_staged(check, staged, {"screenshots": {"ios/duo": [[1, 30, 40], [2, 10, 20]],
+                                                                    "play/phone": [1, 10, 20]}})
+            self.assertEqual(check.failures, [], "Play frames may keep alpha; the App Store's may not")
+            pngs.write(staged / "ios" / "duo" / "04-extra.png", pngs.rgba(10, 20))
+            check = canary.Canary(staged, staged)
+            with redirect_stdout(io.StringIO()):
+                canary.check_staged(check, staged, {"screenshots": {"ios/duo": [[2, 10, 20], [1, 30, 40]]}})
+            self.assertEqual(check.failures, [
+                "ios/duo: 4 staged frame(s), expected 3",
+                "ios/duo/01-inner.png is 30x40, expected 10x20",
+                "ios/duo/03-outer.png is 10x20, expected 30x40",
+                "ios/duo/04-extra.png is 10x20, expected 30x40",
+                "ios/duo/04-extra.png is RGB without alpha (colour type 6)",
+            ])
+
+    def test_a_malformed_expectation_fails_before_any_step(self) -> None:
+        from store_release import canary  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(canary.subprocess, "run") as run, \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            code = canary.run(Path(tmp), {"screenshots": {"ios/6.7": [8, 1290]}}, Path(tmp))
+        self.assertEqual(code, 1)
+        run.assert_not_called()
+        self.assertIn("canary expectations, screenshots 'ios/6.7': expected [frames, width, height]", err.getvalue())
+
+    def test_the_fud_ai_expectations_parse(self) -> None:
+        from store_release import canary  # noqa: PLC0415
+
+        expectations = tomllib.loads((TOOL_ROOT / "tests" / "canary" / "fud-ai.toml").read_text(encoding="utf-8"))
+        self.assertEqual({folder: len(canary.expected_sizes(spec))
+                          for folder, spec in expectations["screenshots"].items()},
+                         {"ios/6.7": 8, "ios/ipad-13": 8, "ios/iphone-duo": 10, "ios/watch": 1, "play/phone": 8})
+
+
 if __name__ == "__main__":
     unittest.main()

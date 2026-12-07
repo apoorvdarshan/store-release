@@ -22,6 +22,12 @@ Impact: release-path
   repository like the other listing fields, and the store plan lists the change with its
   lengths. The app name and privacy URL are still never uploaded; the ported flows are
   unchanged.
+- The advisory `canary (fud-ai)` check passes again (Impact `checks-only`: store-release's
+  own CI). `tests/canary/fud-ai.toml` expects Fud AI's current screenshot sets: 8 iPhone,
+  8 iPad, 10 iPhone Duo, 1 Apple Watch and 8 Play frames. An expectation can now list
+  more than one frame size in file name order, since the iPhone Duo set holds the inner
+  screen's frames and then the outer one's. A malformed expectation stops the canary
+  before any step runs.
 
 ### App actions required
 
