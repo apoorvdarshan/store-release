@@ -38,21 +38,23 @@ runs that flow's own read-only checks ([flows.md](flows.md)).
    recording client (below). Build selection is simulated, because a validation run
    uploads no build.
 7. **Report:** the switches and notes, each phase's outcome, the ordered writes a tag
-   run would make with their purposes (listing fields with live → new lengths,
-   screenshot sets to replace with the live and local `(name, size, md5)` lists,
-   creative actions per slot, the review draft, product items, the build selection,
-   `releaseType` and the submit), the GitHub Release it would create or update (title,
-   `--latest` or `--latest=false`), the problems and the status line.
+   run would make with their purposes (listing fields with live → new lengths, the
+   subtitle on the version's app info included, screenshot sets to replace with the
+   live and local `(name, size, md5)` lists, creative actions per slot, the review
+   draft, product items, the build selection, `releaseType` and the submit), the GitHub
+   Release it would create or update (title, `--latest` or `--latest=false`), the
+   problems and the status line.
 
 **The recording client** (`ios/plan.py` `PlanClient`) stands in for the App Store
 Connect client. GETs go to a read-only client, which refuses anything else. Every
 non-GET is recorded with its purpose and answered from an overlay, so later reads see
 its effect: a created version appears in the version list (served from the newest
-existing version, labelled "approximate (new version)"), a patched localization
-returns the new text, created screenshot sets, screenshots, images, drafts and items
-appear in their listings, deletes remove, uploads to `plan://` URLs are recorded and
-never sent. A write the overlay does not know is listed as "unrecognised write". The
-tests assert that the transport saw only GETs.
+existing version, labelled "approximate (new version)") and, when the app has no
+editable app info yet, brings one copied from the app info on sale; a patched version
+or app info localization returns the new text; created screenshot sets, screenshots,
+images, drafts and items appear in their listings, deletes remove, uploads to
+`plan://` URLs are recorded and never sent. A write the overlay does not know is listed
+as "unrecognised write". The tests assert that the transport saw only GETs.
 
 ## Android (`android plan --work-dir D`)
 

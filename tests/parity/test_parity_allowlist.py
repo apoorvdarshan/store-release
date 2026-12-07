@@ -1,22 +1,29 @@
 """The only differences from fud-ai a99591908 the parity suite allows, each with its own test:
 D1 (the padded Play frame is validated), D7 (staging into --out), D12 (the called-workflow job
-name), D14 (strict STORE_SYNC_REVENUECAT) and D16 (messages name config keys)."""
+name), D14 (strict STORE_SYNC_REVENUECAT), D16 (messages name config keys) and D23 (the listing
+uploads the subtitle)."""
 from __future__ import annotations
 
 import os
+import sys
 import unittest
 from unittest import mock
 
 from store_release import catalog
 from store_release import screenshots as ss
 from store_release.android import release as android_release
+from store_release.ios import asc
 from support import apps as support_apps
 from support import pngs
 from support.upstream import ParityCase, outcome, tree_files
 
 support_apps.configure_fud_ai_defaults()
 
+from support.asc_fakes import VERSION, FakeAsc, writes  # noqa: E402 - needs the configured modules
+
 PILLOW = ss.try_import_pillow()
+FLAGS = {"UPLOAD_LISTING", "UPLOAD_WHATS_NEW", "UPLOAD_SCREENSHOTS", "UPLOAD_CREATIVE_ASSETS", "SUBMIT_IOS_REVIEW",
+         "PUBLIC_RELEASE", "CREATE_IOS_VERSION"}
 
 
 class AllowlistTests(ParityCase):
@@ -70,6 +77,25 @@ class AllowlistTests(ParityCase):
         self.assertIn("update UPLOAD_CERT_SHA256 only after", upstream[1])
         self.assertIn("update android.upload_cert_sha256 only after", package[1])
         self.assertEqual(package[1].replace("android.upload_cert_sha256", "UPLOAD_CERT_SHA256"), upstream[1])
+
+    def test_d23_the_listing_uploads_the_subtitle(self) -> None:
+        loc = self.tmp / "meta" / "ios" / "en-US"
+        loc.mkdir(parents=True)
+        (loc / "description.txt").write_text("Track food with AI\n")
+        (loc / "subtitle.txt").write_text("Food Scanner & Macro Counter\n")
+        env = {k: v for k, v in os.environ.items() if k not in FLAGS}
+        env["UPLOAD_LISTING"] = "true"
+        argv = ["asc_release.py", "--version", VERSION, "--metadata-dir", str(self.tmp / "meta")]
+        runs = {}
+        for name, module in (("upstream", self.up.asc_release), ("package", asc)):
+            fake = FakeAsc(live_text={"description": "Track food with AI"},
+                           live_info={"subtitle": "Macros, AI Coach & Workouts"})
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(module, "client_from_environment", return_value=fake):
+                runs[name] = (outcome(module.main)[:2], writes(fake), fake.info_text["INFO1"])
+        self.assertEqual(runs["upstream"], (("ok", None), [], {"subtitle": "Macros, AI Coach & Workouts"}))
+        self.assertEqual(runs["package"], (("ok", None), [("PATCH", "/appInfoLocalizations/LOC-INFO1")],
+                                           {"subtitle": "Food Scanner & Macro Counter"}))
 
 
 if __name__ == "__main__":

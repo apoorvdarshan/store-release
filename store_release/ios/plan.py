@@ -27,6 +27,7 @@ from store_release.ios import asc
 from store_release.ios import release as ios_release
 
 PLAN_VERSION_ID = "plan-version-1"
+PLAN_APP_INFO_ID = "plan-app-info-1"
 PLAN_BUILD_ID = "plan-build"
 SWITCH_KEYS = ("create_version", "upload_build", "listing", "whats_new", "screenshots", "creative", "submit",
                "public_release")
@@ -58,6 +59,11 @@ class PlanClient:
         self.virtual_versions: list[dict] = []
         self.localization_patch: dict[str, dict] = {}
         self.live_localization: dict[str, dict] = {}
+        self.app_info_patch: dict[str, dict] = {}
+        self.live_app_info_localization: dict[str, dict] = {}
+        self.app_info_pages: list[dict] = []
+        # The app info on sale that a created version's app info is copied from.
+        self.app_info_source: str | None = None
         self.virtual_sets: dict[str, list[dict]] = {}
         self.set_display: dict[str, str] = {}
         self.set_localization: dict[str, str] = {}
@@ -101,6 +107,12 @@ class PlanClient:
             # A new version starts as a copy of the newest existing one.
             forward = path.replace(PLAN_VERSION_ID, self.newest_version_id)
             self.approximate = True
+        elif PLAN_APP_INFO_ID in route:
+            if self.app_info_source is None:
+                return {"data": []}
+            # Its app info starts as a copy of the one on sale.
+            forward = path.replace(PLAN_APP_INFO_ID, self.app_info_source)
+            self.approximate = True
         payload = self.transport.get(forward)
         self.sent.append(forward)
         return self._overlay(route, query, parts, copy.deepcopy(payload))
@@ -133,6 +145,18 @@ class PlanClient:
             for row in rows:
                 self.live_localization.setdefault(row["id"], dict(row.get("attributes") or {}))
                 row.setdefault("attributes", {}).update(self.localization_patch.get(row["id"], {}))
+        elif len(parts) == 3 and parts[0] == "apps" and parts[2] == "appInfos":
+            self.app_info_pages.extend(copy.deepcopy(rows))
+            if last_page:
+                infos, self.app_info_pages = self.app_info_pages, []
+                rows.extend(self._planned_app_infos(infos))
+        elif len(parts) == 3 and parts[0] == "appInfos" and parts[2] == "appInfoLocalizations":
+            for row in rows:
+                if parts[1] == PLAN_APP_INFO_ID:
+                    # The copied localization is the created version's own, never the live one.
+                    row["id"] = f"{PLAN_APP_INFO_ID}-{(row.get('attributes') or {}).get('locale', row.get('id'))}"
+                self.live_app_info_localization.setdefault(row["id"], dict(row.get("attributes") or {}))
+                row.setdefault("attributes", {}).update(self.app_info_patch.get(row["id"], {}))
         elif len(parts) == 3 and parts[0] == "appStoreVersionLocalizations" and parts[2] == "appScreenshotSets":
             for row in rows:
                 self.set_display[row["id"]] = (row.get("attributes") or {}).get("screenshotDisplayType", "?")
@@ -174,6 +198,21 @@ class PlanClient:
                 rows.extend({"type": "appAssetLibraryPlacements", "id": pid}
                             for pid in self.image_placements.get(parts[1], []))
         return payload
+
+    def _planned_app_infos(self, infos: list[dict]) -> list[dict]:
+        """A version the plan creates brings an editable app info, copied from the one on sale.
+
+        Only when the app has no editable app info yet: an existing one is what the
+        version takes, and the subtitle step reads it as it is.
+        """
+        if not self.virtual_versions or any(asc.is_editable_app_info(info) for info in infos):
+            return []
+        on_sale = [info for info in infos if asc.app_info_states(info) & {"READY_FOR_DISTRIBUTION", "READY_FOR_SALE"}]
+        if not on_sale:
+            return []
+        self.app_info_source = on_sale[0]["id"]
+        return [{"type": "appInfos", "id": PLAN_APP_INFO_ID,
+                 "attributes": {"state": "PREPARE_FOR_SUBMISSION", "appStoreState": "PREPARE_FOR_SUBMISSION"}}]
 
     def _image_state(self, row: dict) -> None:
         state = self.image_state.get(row.get("id"))
@@ -231,6 +270,13 @@ class PlanClient:
                                for field, value in attributes.items())
             self.localization_patch.setdefault(parts[1], {}).update(attributes)
             self._record(method, route, "update the version localization", fields, body)
+            return {"data": data}
+        if method == "PATCH" and len(parts) == 2 and parts[0] == "appInfoLocalizations":
+            live = self.live_app_info_localization.get(parts[1], {})
+            fields = ", ".join(f"{field} {_length(live.get(field))} → {_length(value)} chars"
+                               for field, value in attributes.items())
+            self.app_info_patch.setdefault(parts[1], {}).update(attributes)
+            self._record(method, route, "update the app info localization", fields, body)
             return {"data": data}
         if method == "POST" and route == "/appScreenshotSets":
             set_id = self._next("set")
