@@ -156,7 +156,8 @@ class FakeAsc:
     def __init__(self, *, state: str = "PREPARE_FOR_SUBMISSION", attached: str | None = "OLD",
                  revert_after_select: bool = False, live_text: dict | None = None,
                  live_shots: list[dict] | None = None, iaps: list[dict] | None = None,
-                 live_by_display: dict[str, list[dict]] | None = None) -> None:
+                 live_by_display: dict[str, list[dict]] | None = None, live_info: dict | None = None,
+                 app_infos: list[dict] | None = None) -> None:
         self.state = state
         # display type -> the screenshots its live set holds (replaces live_shots when given).
         self.live_by_display = live_by_display
@@ -168,6 +169,19 @@ class FakeAsc:
         self.build_reads = 0
         self.calls: list[tuple[str, str]] = []
         self.created_sets: list[str] = []
+        # The app's app infos (None: INFO0 on sale, and INFO1 in the version's state while it is
+        # not on sale), and the en-US localization of each: INFO1's is live_info.
+        self.app_infos = app_infos
+        self.info_text: dict[str, dict] = {"INFO0": {"subtitle": "On the store now"}, "INFO1": dict(live_info or {})}
+
+    def app_info_rows(self) -> list[dict]:
+        if self.app_infos is not None:
+            return [json_copy(info) for info in self.app_infos]
+        rows = [{"type": "appInfos", "id": "INFO0",
+                 "attributes": {"state": "READY_FOR_DISTRIBUTION", "appStoreState": "READY_FOR_SALE"}}]
+        if self.state != "READY_FOR_SALE":
+            rows.append({"type": "appInfos", "id": "INFO1", "attributes": {"state": self.state, "appStoreState": self.state}})
+        return rows
 
     def get(self, path: str) -> dict:
         self.calls.append(("GET", path))
@@ -175,6 +189,12 @@ class FakeAsc:
             return {"data": [{"id": APP, "attributes": {"bundleId": asc_release.DEFAULT_BUNDLE_ID}}]}
         if path.startswith(f"/apps/{APP}/appStoreVersions"):
             return {"data": [{"id": "V1", "attributes": {"versionString": VERSION, "appStoreState": self.state}}]}
+        if path.startswith(f"/apps/{APP}/appInfos"):
+            return {"data": self.app_info_rows()}
+        if path.startswith("/appInfos/") and urllib.parse.urlparse(path).path.endswith("/appInfoLocalizations"):
+            info_id = path.split("/")[2]
+            return {"data": [{"type": "appInfoLocalizations", "id": f"LOC-{info_id}",
+                              "attributes": {"locale": "en-US", **self.info_text.get(info_id, {})}}]}
         if path.startswith("/builds/B9"):
             return {"data": build_row("B9"), "included": [pre_row()]}
         if path == "/appStoreVersions/V1/build":
@@ -220,6 +240,10 @@ class FakeAsc:
 
     def patch(self, path: str, body: dict) -> dict:
         self.calls.append(("PATCH", path))
+        if path.startswith("/appInfoLocalizations/LOC-"):
+            assert body["data"]["type"] == "appInfoLocalizations" and path.endswith(body["data"]["id"]), body
+            self.info_text.setdefault(path.removeprefix("/appInfoLocalizations/LOC-"), {}).update(
+                body["data"]["attributes"])
         return {"data": body["data"]}
 
     def request(self, method: str, path: str, body: dict | None = None):

@@ -173,6 +173,10 @@ class FudAiAppTests(unittest.TestCase):
                                              "APP_WATCH_SERIES_10"])
         self.assertEqual(len(uploads), 25)
         self.assertIn(("PATCH", "/appStoreVersionLocalizations/LOC1"), fake.calls)
+        # The subtitle goes to the app info that ships with the version, never to the one on sale.
+        self.assertIn(("PATCH", "/appInfoLocalizations/LOC-INFO1"), fake.calls)
+        self.assertEqual(fake.info_text["INFO1"], {"subtitle": "Track it with AI"})
+        self.assertNotIn(("PATCH", "/appInfoLocalizations/LOC-INFO0"), fake.calls)
 
     def test_store_step_dry_runs(self) -> None:
         meta = self.base / "dry-meta"
