@@ -207,7 +207,7 @@ review submission attaches only these ids.
 
 | Key | Type | Default | Example | Meaning |
 |---|---|---|---|---|
-| `ios.listing.source` | enum | `"markdown"` (standard), `"files"` (ported) | `"markdown"` | `markdown`: the first code fence under each fixed `## ` heading of the file: `App Name`, `Subtitle (30 chars max)`, `Promotional Text (170 chars max)`, `Keywords (100 chars max)`, `Description`, `Privacy URL`, `Support URL`, `Marketing URL`; uploads the description, keywords, promotional text and the marketing and support URLs. `files` (*ported*): one text file per field in `<dir>/<locale>/` |
+| `ios.listing.source` | enum | `"markdown"` (standard), `"files"` (ported) | `"markdown"` | `markdown`: the first code fence under each fixed `## ` heading of the file: `App Name`, `Subtitle (30 chars max)`, `Promotional Text (170 chars max)`, `Keywords (100 chars max)`, `Description`, `Privacy URL`, `Support URL`, `Marketing URL`. Uploads the description, keywords, promotional text and the marketing and support URLs to the App Store version's `ios.locale` localization, and the subtitle (at most 30 characters) to the same locale of the app info that ships with the version: the one App Store Connect lists that is neither on sale nor replaced (none, or more than one, stops the step before anything is written; a missing localization is never created). Each field is sent only when it differs from App Store Connect; an empty fence leaves its field as it is. The app name and privacy URL are read but never uploaded. `files` (*ported*): one text file per field in `<dir>/<locale>/` (`subtitle.txt` for the subtitle), uploaded the way that flow does ([flows.md](flows.md)) |
 | `ios.listing.markdown` | path | `"APPSTORE.md"` | `"store/APPSTORE.md"` | the listing document (`markdown` source) |
 | `ios.listing.dir` | path | `"store/metadata/ios"` | `"store/metadata/ios"` | *ported* (`files` source): the folder holding one `<locale>/` folder per locale; its last segment is `ios` |
 
@@ -238,6 +238,7 @@ alpha and fitted to the first accepted size ([fixed in code](#fixed-in-code-not-
 | Key | Type | Default | Example | Meaning |
 |---|---|---|---|---|
 | `ios.creative.dir` | path | `"store/creative/ios"` | `"store/creative/ios"` | `header/` holds one 3840×1646 PNG (the product page header), `search-results/` one 3:2 PNG or JPEG 1920–3840 wide; no alpha channel |
+| `ios.creative.review_mode` | enum | `"separate"` | `"with-version"` | Standard iOS flow only. `"with-version"` adds artwork needing review to the app version's draft when both `IOS_UPLOAD_CREATIVE_ASSETS` and `IOS_SUBMIT_REVIEW` are on. Artwork-only runs still use their own draft; version-only runs leave artwork untouched. |
 | `ios.creative.sizes` | table | none | `{ "header/header.png" = 1763332 }` | *pin*; `"<slot>/<file>" = <bytes>` for each image the live Asset Library holds (`header/` a `.png`, `search-results/` a `.png`, `.jpg` or `.jpeg`; one per slot). App Store Connect matches images by name and size, so the slots must hold exactly these files at these sizes, and they must pass the image checks |
 
 ### `[ios.products]` (`IOS_SUBMIT_REVIEW`)
@@ -351,7 +352,7 @@ These stay in code for the standard flow (a ported flow keeps its app's own tabl
 | `WATCH` | `ios/watch` | 416×496 `APP_WATCH_SERIES_10`, 422×514 and 410×502 `APP_WATCH_ULTRA`, 396×484 `APP_WATCH_SERIES_7`, 368×448 `APP_WATCH_SERIES_4`, 312×390 `APP_WATCH_SERIES_3` |
 | Play phone | `play/phone` | portrait, 9:16 ± 0.08, each side 320–3840; at most 8 staged |
 
-Also fixed: the App Store version and creative state sets and timings, at most 10
+Also fixed: the App Store version, app info and creative state sets and timings, at most 10
 screenshots per set, the build poll and wait ranges, 600 s upload clock skew, the JWT
 lifetime (1200 s, refreshed after 600 s), HTTP timeouts, the transient status set, the PNG
 checks, the Play track mapping, the release title format, the Apple WWDR G3 certificate

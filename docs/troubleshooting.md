@@ -137,6 +137,15 @@ App Store Connect had not finished processing the upload within `IOS_BUILD_WAIT_
 Re-run the failed jobs: `wait-for-build` is its own job, so the upload is not repeated
 ([rerun.md](rerun.md)).
 
+### `no editable app info for app <id>`
+
+With `IOS_UPLOAD_LISTING` on, the subtitle goes to the app info that ships with the App
+Store version in preparation, which App Store Connect lists next to the one on sale. The
+listing step found none, so it stopped before writing anything; the message lists every
+app info with its state. Check that the tag's version exists and can still be edited,
+then re-run the failed jobs. `ambiguous: <n> editable app infos` means more than one app
+info could take the subtitle: resolve that in App Store Connect first.
+
 ### `got no tool_sha from this run's prepare/gates job (was the output dropped?)`
 
 A job output arrived empty. GitHub drops an output that contains a secret's value, so a

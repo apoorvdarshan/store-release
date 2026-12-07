@@ -8,6 +8,57 @@ or `config-breaking`.
 
 ## [Unreleased]
 
+Impact: release-path
+
+### Fixed
+
+- Standard iOS releases with `IOS_UPLOAD_LISTING` on now upload the subtitle. It was read
+  from APPSTORE.md (`## Subtitle (30 chars max)`) and capped at 30 characters before the
+  build, but never sent, so a changed subtitle never reached App Store Connect. It goes to
+  the `ios.locale` localization of the app info that ships with the version (the one App
+  Store Connect lists that is neither on sale nor replaced), only when it differs. No such
+  app info, more than one, or a missing localization stops the listing step before
+  anything is written. A `WAITING_FOR_REVIEW` re-run compares the subtitle with the
+  repository like the other listing fields, and the store plan lists the change with its
+  lengths. The app name and privacy URL are still never uploaded; the ported flows are
+  unchanged.
+
+### App actions required
+
+None: no config, caller, switch or secret changes. With `IOS_UPLOAD_LISTING` on, the next
+tag run sets the App Store subtitle to APPSTORE.md's when they differ, so check that
+section (or a validation run's store plan) before tagging.
+
+## [0.6.0] - 2026-11-26
+
+Impact: release-path
+
+### Added
+
+- Standard iOS releases can opt into `ios.creative.review_mode = "with-version"` to send
+  the app version and artwork that needs review in one submission. The default remains
+  separate review. Artwork-only and version-only runs remain independent.
+
+### Fixed
+
+- Standard iOS upload-only and artwork-only runs can leave `IOS_PUBLIC_RELEASE` enabled.
+  It only changes the App Store version's release type when the version is submitted.
+- Updated the runtime lock to pyasn1 0.6.5.
+
+### App actions required
+
+None for existing behavior. For combined review, set `review_mode = "with-version"` under
+`[ios.creative]` and enable the artwork and app-review switches for the release.
+
+### Verification
+
+- [CI and Fud AI canary](https://github.com/apoorvdarshan/store-release/actions/runs/45717756750),
+  [CodeQL](https://github.com/apoorvdarshan/store-release/actions/runs/45717756653),
+  and [fuzz checks](https://github.com/apoorvdarshan/store-release/actions/runs/45717756670)
+  passed on the reviewed implementation in PR #40.
+- The local full suite passed 586 tests. App Review and publication were not exercised
+  by these tests.
+
 ## [0.5.1] - 2026-11-02
 
 Impact: checks-only

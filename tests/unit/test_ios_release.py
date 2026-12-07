@@ -26,6 +26,7 @@ from store_release import switches as print_gates
 from store_release.ios import asc as asc_release
 from store_release.ios import release as ios_release
 from store_release.ios.release import ReleaseError, resolve_gates
+from store_release.text import listing as prepare_listing_text
 from store_release.text import whats_new as prepare_whats_new
 from support import apps as support_apps
 
@@ -112,8 +113,10 @@ class GateTests(unittest.TestCase):
 
     def test_public_release_requires_submit(self) -> None:
         env = {"IOS_RELEASE_AUTOMATION": "true", "IOS_UPLOAD_BUILD": "true", "IOS_PUBLIC_RELEASE": "true"}
-        with self.assertRaisesRegex(ReleaseError, "IOS_SUBMIT_REVIEW"):
-            gates(env)
+        result = gates(env)
+        self.assertTrue(result["upload_build"])
+        self.assertFalse(result["public_release"])
+        self.assertFalse(result["submit"])
 
     def test_tag_must_match_marketing_version(self) -> None:
         with self.assertRaisesRegex(ReleaseError, "does not match"):
@@ -1084,6 +1087,281 @@ class MetadataRerunTests(unittest.TestCase):
                 self.assertEqual(writes(fake), [])
 
 
+class SubtitleUploadTests(unittest.TestCase):
+    """The listing's subtitle goes to the app info that ships with the version, only when it differs."""
+
+    OLD = "Macros, AI Coach & Workouts"
+    NEW = "Food Scanner & Macro Counter"
+    LISTING = {"UPLOAD_LISTING": "true"}
+    SUBMIT = {"SUBMIT_IOS_REVIEW": "true"}
+    FLAGS = {"UPLOAD_LISTING", "UPLOAD_WHATS_NEW", "UPLOAD_SCREENSHOTS", "UPLOAD_CREATIVE_ASSETS", "SUBMIT_IOS_REVIEW",
+             "PUBLIC_RELEASE"}
+    LOCALIZATION = "/appInfos/INFO1/appInfoLocalizations?filter%5Blocale%5D=en-US&limit=1"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.meta = self.tmp / "meta"
+        self.loc = self.meta / "ios" / "en-US"
+        self.loc.mkdir(parents=True)
+        (self.loc / "description.txt").write_text("Track food with AI\n")
+        (self.loc / "subtitle.txt").write_text(self.NEW + "\n")
+        # Also app info fields, but never uploaded.
+        (self.loc / "name.txt").write_text("Fud AI - Calorie Tracker\n")
+        (self.loc / "privacy_url.txt").write_text("https://example.com/new-privacy\n")
+        self.same_text = {"description": "Track food with AI"}
+
+    def run_main(self, fake: FakeAsc, env: dict[str, str], *args: str) -> tuple[int, str, mock.Mock]:
+        products = mock.Mock(return_value=asc_release.ProductSubmitResult("SUB1", 0, False))
+        argv = ["asc_release.py", "--version", VERSION, "--build-id", "B9", "--build-number", "40",
+                "--metadata-dir", str(self.meta), *args]
+        full_env = {k: v for k, v in os.environ.items() if k not in self.FLAGS}
+        full_env.update(env)
+        out = io.StringIO()
+        code = 0
+        with mock.patch.dict(os.environ, full_env, clear=True), mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(asc_release, "client_from_environment", return_value=fake), \
+                mock.patch.object(asc_release, "submit_in_app_purchases", products), \
+                redirect_stdout(out), redirect_stderr(out):
+            try:
+                asc_release.main()
+            except SystemExit as exc:
+                code = exc.code if isinstance(exc.code, int) else 1
+        return code, out.getvalue(), products
+
+    @staticmethod
+    def app_info_reads(fake: FakeAsc) -> list[str]:
+        return [path for method, path in fake.calls if method == "GET" and "appInfo" in path]
+
+    @staticmethod
+    def info(info_id: str, state: str | None = None, app_store_state: str | None = None) -> dict:
+        attributes = {key: value for key, value in (("state", state), ("appStoreState", app_store_state)) if value}
+        return {"type": "appInfos", "id": info_id, "attributes": attributes}
+
+    def test_a_changed_subtitle_goes_to_the_editable_app_info_once(self) -> None:
+        fake = FakeAsc(live_text=self.same_text, live_info={"name": "Fud AI", "subtitle": self.OLD})
+        with mock.patch.object(fake, "patch", wraps=fake.patch) as patch:
+            code, out, _ = self.run_main(fake, self.LISTING)
+        self.assertEqual(code, 0, out)
+        patch.assert_called_once_with("/appInfoLocalizations/LOC-INFO1", {"data": {
+            "type": "appInfoLocalizations", "id": "LOC-INFO1", "attributes": {"subtitle": self.NEW}}})
+        self.assertEqual(writes(fake), [("PATCH", "/appInfoLocalizations/LOC-INFO1")])
+        self.assertEqual(fake.info_text["INFO1"], {"name": "Fud AI", "subtitle": self.NEW}, "the name is never sent")
+        self.assertEqual(fake.info_text["INFO0"], {"subtitle": "On the store now"}, "the app info on sale is untouched")
+        self.assertEqual(self.app_info_reads(fake), [f"/apps/{APP}/appInfos", self.LOCALIZATION])
+        self.assertIn("  version localization (en-US) already matches the repository", out)
+        self.assertIn("  updated app info localization (en-US): subtitle", out)
+        # A re-run finds the subtitle in place and sends nothing.
+        code, out, _ = self.run_main(fake, self.LISTING)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(writes(fake), [("PATCH", "/appInfoLocalizations/LOC-INFO1")])
+        self.assertIn("  app info subtitle (en-US) already matches the repository", out)
+
+    def test_text_and_subtitle_are_read_before_either_is_written(self) -> None:
+        fake = FakeAsc(live_text={"description": "Old"}, live_info={"subtitle": self.OLD})
+        updated = quiet(asc_release.upload_listing, fake, app_id=APP, version_id="V1", locale="en-US",
+                        metadata_dir=self.meta)
+        self.assertEqual(updated, ["description", "subtitle"])
+        self.assertEqual(writes(fake), [("PATCH", "/appStoreVersionLocalizations/LOC1"),
+                                        ("PATCH", "/appInfoLocalizations/LOC-INFO1")])
+        first_write = fake.calls.index(("PATCH", "/appStoreVersionLocalizations/LOC1"))
+        self.assertEqual({method for method, _ in fake.calls[:first_write]}, {"GET"})
+        self.assertIn(("GET", self.LOCALIZATION), fake.calls[:first_write])
+        same = FakeAsc(live_text=self.same_text, live_info={"subtitle": self.NEW})
+        self.assertEqual(quiet(asc_release.upload_listing, same, app_id=APP, version_id="V1", locale="en-US",
+                               metadata_dir=self.meta), [])
+        self.assertEqual(writes(same), [])
+
+    def test_without_a_subtitle_or_the_listing_the_app_info_is_never_read(self) -> None:
+        for label, text in (("no file", None), ("empty fence", "\n")):
+            with self.subTest(label=label):
+                subtitle = self.loc / "subtitle.txt"
+                subtitle.unlink(missing_ok=True)
+                if text is not None:
+                    subtitle.write_text(text)
+                fake = FakeAsc(live_text={"description": "Old"}, live_info={"subtitle": self.OLD})
+                code, out, _ = self.run_main(fake, self.LISTING)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(writes(fake), [("PATCH", "/appStoreVersionLocalizations/LOC1")])
+                self.assertEqual(self.app_info_reads(fake), [])
+        (self.loc / "subtitle.txt").write_text(self.NEW + "\n")
+        (self.loc / "whats_new.txt").write_text("Fixes.\n")
+        fake = FakeAsc(live_text={"whatsNew": "Old"}, live_info={"subtitle": self.OLD})
+        code, out, _ = self.run_main(fake, {"UPLOAD_WHATS_NEW": "true"})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(writes(fake), [("PATCH", "/appStoreVersionLocalizations/LOC1")])
+        self.assertEqual(self.app_info_reads(fake), [], "What's New alone never touches the subtitle")
+
+    def test_the_editable_app_info_is_the_one_neither_on_sale_nor_replaced(self) -> None:
+        on_sale = self.info("LIVE", "READY_FOR_DISTRIBUTION", "READY_FOR_SALE")
+        replaced = self.info("OLD", "REPLACED_WITH_NEW_INFO", "REPLACED_WITH_NEW_VERSION")
+        cases = {
+            "both attributes": [on_sale, self.info("NEXT", "PREPARE_FOR_SUBMISSION", "PREPARE_FOR_SUBMISSION")],
+            "listed first": [self.info("NEXT", "PREPARE_FOR_SUBMISSION", "PREPARE_FOR_SUBMISSION"), on_sale],
+            "state only": [self.info("LIVE", "READY_FOR_DISTRIBUTION"), self.info("NEXT", "PREPARE_FOR_SUBMISSION")],
+            "appStoreState only": [self.info("LIVE", app_store_state="READY_FOR_SALE"),
+                                   self.info("NEXT", app_store_state="PREPARE_FOR_SUBMISSION")],
+            "replaced ones": [replaced, self.info("OLD2", app_store_state="REPLACED_WITH_NEW_VERSION"), on_sale,
+                              self.info("NEXT", "REJECTED", "METADATA_REJECTED")],
+            "removed from sale": [self.info("GONE", app_store_state="DEVELOPER_REMOVED_FROM_SALE"),
+                                  self.info("NEXT", "READY_FOR_REVIEW", "READY_FOR_REVIEW")],
+            "waiting for review (a re-run compares it)": [on_sale, self.info("NEXT", "WAITING_FOR_REVIEW",
+                                                                            "WAITING_FOR_REVIEW")],
+            "the first version": [self.info("NEXT", "PREPARE_FOR_SUBMISSION", "PREPARE_FOR_SUBMISSION")],
+        }
+        for label, infos in cases.items():
+            with self.subTest(label=label):
+                self.assertEqual(quiet(asc_release.editable_app_info, FakeAsc(app_infos=infos), APP)["id"], "NEXT")
+
+        class Paged:
+            def get(self, path: str) -> dict:
+                if path == f"/apps/{APP}/appInfos":
+                    return {"data": [on_sale], "links": {"next": f"{asc_release.ASC_BASE}/apps/{APP}/appInfos?cursor=2"}}
+                return {"data": [SubtitleUploadTests.info("NEXT", "PREPARE_FOR_SUBMISSION")]}
+
+        self.assertEqual(quiet(asc_release.editable_app_info, Paged(), APP)["id"], "NEXT")
+
+    def test_no_editable_app_info_or_more_than_one_fails_and_names_every_state(self) -> None:
+        on_sale = self.info("LIVE", "READY_FOR_DISTRIBUTION", "READY_FOR_SALE")
+        replaced = self.info("OLD", "REPLACED_WITH_NEW_INFO", "REPLACED_WITH_NEW_VERSION")
+        cases = {
+            "only retired ones": ([on_sale, replaced], f"no editable app info for app {APP} (app infos: LIVE "
+                                  "(READY_FOR_DISTRIBUTION/READY_FOR_SALE), OLD (REPLACED_WITH_NEW_INFO/"
+                                  "REPLACED_WITH_NEW_VERSION)); the subtitle can only change with the app info of an "
+                                  "App Store version in preparation"),
+            "the states disagree": ([self.info("ODD", "PREPARE_FOR_SUBMISSION", "READY_FOR_SALE")],
+                                    "no editable app info"),
+            "no state reported": ([self.info("BLANK")], "(app infos: BLANK (no state))"),
+            "none at all": ([], "(app infos: none)"),
+            "two": ([on_sale, self.info("A", "PREPARE_FOR_SUBMISSION"), self.info("B", "WAITING_FOR_REVIEW")],
+                    f"ambiguous: 2 editable app infos for app {APP} (LIVE (READY_FOR_DISTRIBUTION/READY_FOR_SALE), "
+                    "A (PREPARE_FOR_SUBMISSION), B (WAITING_FOR_REVIEW)); resolve this in App Store Connect"),
+        }
+        for label, (infos, message) in cases.items():
+            with self.subTest(label=label):
+                err = io.StringIO()
+                with redirect_stderr(err), redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                    asc_release.editable_app_info(FakeAsc(app_infos=infos), APP)
+                self.assertIn(message, err.getvalue())
+
+    def test_a_missing_or_ambiguous_app_info_stops_before_any_write(self) -> None:
+        class NoLocalization(FakeAsc):
+            def get(self, path: str) -> dict:
+                if path.startswith("/appInfos/INFO1/appInfoLocalizations"):
+                    self.calls.append(("GET", path))
+                    return {"data": []}
+                return super().get(path)
+
+        on_sale = self.info("INFO0", "READY_FOR_DISTRIBUTION", "READY_FOR_SALE")
+        cases = {
+            "no editable app info": (FakeAsc(live_text={"description": "Old"}, app_infos=[on_sale]),
+                                     "no editable app info"),
+            "two editable app infos": (FakeAsc(live_text={"description": "Old"}, app_infos=[
+                on_sale, self.info("INFO1", "PREPARE_FOR_SUBMISSION"), self.info("INFO2", "PREPARE_FOR_SUBMISSION")]),
+                "ambiguous: 2 editable app infos"),
+            "no en-US localization": (NoLocalization(live_text={"description": "Old"}),
+                                      "no localization en-US at /appInfos/INFO1/appInfoLocalizations"),
+        }
+        for label, (fake, message) in cases.items():
+            with self.subTest(label=label):
+                code, out, _ = self.run_main(fake, self.LISTING)
+                self.assertEqual(code, 1)
+                self.assertIn(message, out)
+                self.assertEqual(writes(fake), [], "not even the version's text is written")
+        de = self.meta / "ios" / "de-DE"
+        de.mkdir()
+        (de / "subtitle.txt").write_text("Kalorien zählen\n")
+        fake = FakeAsc(live_info={"subtitle": self.OLD})
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            asc_release.upload_listing(fake, app_id=APP, version_id="V1", locale="de-DE", metadata_dir=self.meta)
+        self.assertIn("returned the en-US localization of app info INFO1 for de-DE", err.getvalue())
+        self.assertEqual(writes(fake), [])
+
+    def test_a_waiting_for_review_rerun_compares_the_subtitle_and_writes_nothing(self) -> None:
+        fake = FakeAsc(state="WAITING_FOR_REVIEW", attached="B9", live_text=self.same_text,
+                       live_info={"subtitle": self.NEW})
+        code, out, products = self.run_main(fake, {**self.LISTING, **self.SUBMIT})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(writes(fake), [])
+        products.assert_called_once()
+        self.assertEqual(self.app_info_reads(fake), [f"/apps/{APP}/appInfos", self.LOCALIZATION])
+        self.assertIn("  app info subtitle (en-US) already matches the repository", out)
+        for env in ({**self.LISTING, **self.SUBMIT}, self.LISTING):
+            with self.subTest(env=env):
+                fake = FakeAsc(state="WAITING_FOR_REVIEW", attached="B9", live_text=self.same_text,
+                               live_info={"subtitle": self.OLD})
+                code, out, products = self.run_main(fake, env)
+                self.assertEqual(code, 1)
+                self.assertIn("cannot change subtitle (en-US) while the version waits for review", out)
+                self.assertEqual(writes(fake), [])
+                products.assert_not_called()
+
+    def test_a_ready_for_review_rerun_still_updates_the_subtitle(self) -> None:
+        fake = FakeAsc(state="READY_FOR_REVIEW", live_text=self.same_text, live_info={"subtitle": self.OLD})
+        code, out, _ = self.run_main(fake, {**self.LISTING, **self.SUBMIT})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(fake.info_text["INFO1"], {"subtitle": self.NEW})
+        self.assertLess(fake.calls.index(("PATCH", "/appInfoLocalizations/LOC-INFO1")),
+                        fake.calls.index(("PATCH", "/reviewSubmissions/SUB1")))
+
+    def test_an_over_long_subtitle_fails_before_any_call(self) -> None:
+        subtitle = self.loc / "subtitle.txt"
+        subtitle.write_text("x" * 31 + "\n")
+        for args in ((), ("--dry-run",)):
+            with self.subTest(args=args):
+                fake = FakeAsc()
+                code, out, _ = self.run_main(fake, self.LISTING, *args)
+                self.assertEqual(code, 1)
+                self.assertIn(f"ios subtitle is 31 chars (max 30): {subtitle}", out)
+                self.assertEqual(fake.calls, [])
+        subtitle.write_text("x" * 30 + "\n")
+        code, out, _ = self.run_main(FakeAsc(), self.LISTING, "--dry-run")
+        self.assertEqual(code, 0, out)
+        subtitle.write_text("x" * 31 + "\n")
+        (self.loc / "whats_new.txt").write_text("Fixes.\n")
+        code, out, _ = self.run_main(FakeAsc(), {"UPLOAD_WHATS_NEW": "true"}, "--dry-run")
+        self.assertEqual(code, 0, "only the listing sends the subtitle")
+        self.assertEqual(asc_release.SUBTITLE_MAX_CHARS, prepare_listing_text.IOS_CAPS["subtitle"])
+
+    def test_listing_prepare_reads_and_caps_the_subtitle(self) -> None:
+        root = self.tmp / "app"
+        doc = (support_apps.default_app().root / "APPSTORE.md").read_text()
+        out = self.tmp / "prepared"
+
+        def prepare(text: str) -> tuple[int, str]:
+            path = root / prepare_listing_text.IOS_MARKDOWN
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+            err = io.StringIO()
+            with mock.patch.object(prepare_listing_text, "ROOT", root), \
+                    mock.patch.object(sys, "argv", ["listing", "--platform", "ios", "--out", str(out)]), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(err):
+                try:
+                    prepare_listing_text.main()
+                except SystemExit as exc:
+                    return (exc.code if isinstance(exc.code, int) else 1), err.getvalue()
+            return 0, err.getvalue()
+
+        self.assertEqual(prepare(doc), (0, ""))
+        self.assertEqual((out / "ios" / "en-US" / "subtitle.txt").read_text(), "Track it with AI\n")
+        self.assertEqual(prepare(doc.replace("Track it with AI", self.NEW)), (0, ""))
+        self.assertEqual((out / "ios" / "en-US" / "subtitle.txt").read_text(), self.NEW + "\n")
+        for label, text, message in (
+            ("31 characters", doc.replace("Track it with AI", "x" * 31), "ios subtitle is 31 chars (max 30)"),
+            ("no heading", doc.replace("## Subtitle (30 chars max)", "## Tagline"),
+             "missing heading: Subtitle (30 chars max)"),
+            ("no fence", doc.replace("## Subtitle (30 chars max)\n\n```\nTrack it with AI\n```",
+                                     "## Subtitle (30 chars max)\n\nTrack it with AI"),
+             "no fence under Subtitle (30 chars max)"),
+        ):
+            with self.subTest(label=label):
+                code, err = prepare(text)
+                self.assertEqual(code, 1)
+                self.assertIn(message, err)
+
+
 class InAppPurchaseOrderTests(unittest.TestCase):
     """IOS-REL-4: catalog IAPs reach App Review only after the final build recheck."""
 
@@ -1451,6 +1729,53 @@ class CreativeAssetTests(unittest.TestCase):
 
     def image_review_drafts(self, fake: CreativeFake) -> set[str]:
         return {draft for draft, items in fake.items.items() if any(related(i, "appAssetLibraryImage") for i in items)}
+
+    def test_combined_review_submits_exactly_one_draft_for_build_and_images(self) -> None:
+        fake = CreativeFake()
+        with mock.patch.object(asc_release, "CREATIVE_REVIEW_MODE", "with-version"):
+            self.assertEqual(self.submit(fake), 0)
+        self.assertEqual(len(fake.submitted), 1)
+        items = fake.items[fake.submitted[0]]
+        self.assertEqual(len(items), 3)
+        self.assertEqual([related(i, "appStoreVersion") for i in items if related(i, "appStoreVersion")], ["V1"])
+        self.assertEqual({related(i, "appAssetLibraryImage") for i in items if related(i, "appAssetLibraryImage")},
+                         {image["id"] for image in fake.library})
+        seen = len(writes(fake))
+        fake.state = "WAITING_FOR_REVIEW"
+        with mock.patch.object(asc_release, "CREATIVE_REVIEW_MODE", "with-version"):
+            self.assertEqual(self.submit(fake), 0)
+        self.assertEqual(len(writes(fake)), seen)
+
+    def test_combined_review_resumes_draft_after_attaching_one_image(self) -> None:
+        fake = CreativeFake(
+            library=[self.image("H", self.header, "READY_FOR_REVIEW")],
+            drafts=["PART"], draft_items={"PART": [image_item("H")]},
+        )
+        with mock.patch.object(asc_release, "CREATIVE_REVIEW_MODE", "with-version"):
+            self.assertEqual(self.submit(fake), 0)
+        self.assertEqual(fake.submitted, ["PART"])
+        self.assertNotIn(("POST", "/reviewSubmissions"), fake.calls)
+        self.assertEqual(len(fake.items["PART"]), 3)
+
+    def test_combined_mode_still_supports_artwork_only_and_version_only(self) -> None:
+        with mock.patch.object(asc_release, "CREATIVE_REVIEW_MODE", "with-version"):
+            artwork = CreativeFake()
+            self.assertEqual(self.run_main(artwork), 0)
+            self.assertEqual(len(artwork.submitted), 1)
+            self.assertEqual(len(artwork.items[artwork.submitted[0]]), 2)
+            self.assertFalse(any(related(i, "appStoreVersion") for i in artwork.items[artwork.submitted[0]]))
+            version = CreativeFake()
+            self.assertEqual(self.run_main(version, {"SUBMIT_IOS_REVIEW": "true", "PUBLIC_RELEASE": "true"},
+                                           "--build-id", "B9", "--build-number", "40"), 0)
+            self.assertEqual(len(version.submitted), 1)
+            self.assertEqual([related(i, "appStoreVersion") for i in version.items[version.submitted[0]]], ["V1"])
+            self.assertEqual(version.library, [])
+
+    def test_combined_review_refuses_images_already_in_another_review(self) -> None:
+        fake = CreativeFake(library=[self.image("H", self.header, "IN_REVIEW")])
+        with mock.patch.object(asc_release, "CREATIVE_REVIEW_MODE", "with-version"):
+            self.assertEqual(self.submit(fake), 1)
+        self.assertEqual(writes(fake), [])
 
     def test_new_images_are_uploaded_once_and_reviewed_on_their_own(self) -> None:
         fake = CreativeFake()
