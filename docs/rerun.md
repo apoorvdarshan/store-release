@@ -12,8 +12,9 @@ store-release commit (the pin is a SHA anyway).
   that build id instead of waiting again; a second wait would always time out, because
   the wait budget counts from the original upload.
 - **`app-store-connect` is safe to re-run in every state a first attempt can leave.**
-  Listing and What's New fields are sent only when they differ from App Store Connect,
-  and screenshots are replaced only when the files differ. Header and search results
+  Listing and What's New fields, the subtitle on the version's app info included, are
+  sent only when they differ from App Store Connect, and screenshots are replaced only
+  when the files differ. Header and search results
   images already in the Asset Library are never uploaded again, an image already
   placed is left alone, and an interrupted image review is finished in the draft it
   left.
@@ -21,8 +22,8 @@ store-release commit (the pin is a SHA anyway).
     its screenshots cannot (they are compared, and the run fails only if they differ).
   - After a submit that went through but whose job failed, the version is
     `WAITING_FOR_REVIEW`: nothing can change, so the re-run checks that App Store
-    Connect already matches the repository and that this run's build is the one in
-    review, then finishes.
+    Connect already matches the repository (the listing text and the subtitle
+    included) and that this run's build is the one in review, then finishes.
 - **`github-release`** updates the release if an earlier attempt created it.
 - A version the run created stays in Prepare for Submission if a later step fails,
   and the next run for the same tag reuses it.

@@ -90,7 +90,7 @@ the `job-setup` action.
 scripts above, taken with `git show a99591908d5f737405ca7251436d4669e32c90c6:<path>`
 and hashed in `MANIFEST.sha256`; they are never edited. The parity tests run the
 upstream script and the package on identical inputs and compare outputs, files and
-exit codes. The only differences they allow are D1, D7, D12, D14 and D16 below (the
+exit codes. The only differences they allow are D1, D7, D12, D14, D16 and D23 below (the
 ones visible at the script level), each with its own test
 (`tests/parity/test_parity_allowlist.py`).
 
@@ -124,6 +124,7 @@ of them fails.
 | D20 | A switch that is on fails the gates when its config table is missing (`IOS_SUBMIT_REVIEW` needs `[ios.products]`) | none (Fud AI's config has every table) |
 | D21 | Every job after prepare/gates re-checks its tooling commit and config (`job-setup`: `tool check`, `config check`) and its inputs (`stage check`; for example `build_id` must be a lowercase UUID) | fails only for an invalid config, a dropped or malformed job output, or jobs on different store-release commits (App Store Connect build ids are lowercase UUIDs) |
 | D22 | The facts fud-ai's unit tests pinned in its real files on every pull request and iOS prepare (export compliance `NO`; the header and search results images' names and byte sizes) are config pins, `ios.export_compliance` and `ios.creative.sizes`, checked by `config check --files` (Store checks) and `config check --pinned` (every iOS prepare). The ported tests read the synthetic tree instead | none: the same changes fail the same runs, with a config message instead of a test failure |
+| D23 | The listing also uploads the subtitle (`subtitle.txt`, from APPSTORE.md) to the localization of the app info that ships with the version, the one neither on sale nor replaced, only when it differs; `WAITING_FOR_REVIEW` re-runs compare it. fud-ai parsed and capped it but never sent it | a subtitle changed in APPSTORE.md reaches App Store Connect with the next listing upload |
 
 ## Deliberately unchanged
 
