@@ -8,6 +8,27 @@ or `config-breaking`.
 
 ## [Unreleased]
 
+Impact: release-path
+
+### Fixed
+
+- Standard iOS releases with `IOS_UPLOAD_LISTING` on now upload the subtitle. It was read
+  from APPSTORE.md (`## Subtitle (30 chars max)`) and capped at 30 characters before the
+  build, but never sent, so a changed subtitle never reached App Store Connect. It goes to
+  the `ios.locale` localization of the app info that ships with the version (the one App
+  Store Connect lists that is neither on sale nor replaced), only when it differs. No such
+  app info, more than one, or a missing localization stops the listing step before
+  anything is written. A `WAITING_FOR_REVIEW` re-run compares the subtitle with the
+  repository like the other listing fields, and the store plan lists the change with its
+  lengths. The app name and privacy URL are still never uploaded; the ported flows are
+  unchanged.
+
+### App actions required
+
+None: no config, caller, switch or secret changes. With `IOS_UPLOAD_LISTING` on, the next
+tag run sets the App Store subtitle to APPSTORE.md's when they differ, so check that
+section (or a validation run's store plan) before tagging.
+
 ## [0.6.0] - 2026-11-26
 
 Impact: release-path

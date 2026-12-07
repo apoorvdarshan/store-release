@@ -339,6 +339,50 @@ class PlanClientOverlayTests(unittest.TestCase):
         self.assertEqual(row["attributes"]["description"], "New text")
         self.assertEqual(client.writes[0]["summary"], "description 3 → 8 chars")
 
+    ON_SALE = {"id": "INFO0", "attributes": {"state": "READY_FOR_DISTRIBUTION", "appStoreState": "READY_FOR_SALE"}}
+    INFO_LOCS = {"data": [{"id": "IL0", "attributes": {"locale": "en-US", "subtitle": "Macros, AI Coach & Workouts"}}]}
+
+    def test_app_info_subtitle_patch_is_merged_into_later_reads(self) -> None:
+        editable = {"id": "INFO1", "attributes": {"state": "PREPARE_FOR_SUBMISSION",
+                                                  "appStoreState": "PREPARE_FOR_SUBMISSION"}}
+        client = self.client(**{"/apps/APP1/appInfos": {"data": [self.ON_SALE, editable]},
+                                "/appInfos/INFO1/appInfoLocalizations": {"data": [
+                                    {"id": "IL1", "attributes": {"locale": "en-US", "subtitle": "Old"}}]}})
+        client.post("/appStoreVersions", {"data": {"attributes": {"platform": "IOS", "versionString": "7.2"}}})
+        infos = client.get("/apps/APP1/appInfos")["data"]
+        self.assertEqual([info["id"] for info in infos], ["INFO0", "INFO1"], "an editable app info is used as it is")
+        client.get("/appInfos/INFO1/appInfoLocalizations?filter%5Blocale%5D=en-US&limit=1")
+        client.patch("/appInfoLocalizations/IL1", {"data": {"type": "appInfoLocalizations", "id": "IL1",
+                                                            "attributes": {"subtitle": "Food Scanner & Macro Counter"}}})
+        row = client.get("/appInfos/INFO1/appInfoLocalizations?filter%5Blocale%5D=en-US&limit=1")["data"][0]
+        self.assertEqual(row["attributes"]["subtitle"], "Food Scanner & Macro Counter")
+        write = client.writes[-1]
+        self.assertEqual((write["method"], write["path"], write["purpose"], write["summary"], write["kind"]),
+                         ("PATCH", "/appInfoLocalizations/IL1", "update the app info localization",
+                          "subtitle 3 → 28 chars", "write"))
+
+    def test_a_created_version_brings_an_app_info_copied_from_the_one_on_sale(self) -> None:
+        replaced = {"id": "INFO-OLD", "attributes": {"state": "REPLACED_WITH_NEW_INFO",
+                                                     "appStoreState": "REPLACED_WITH_NEW_VERSION"}}
+        client = self.client(**{"/apps/APP1/appInfos": {"data": [replaced, self.ON_SALE]},
+                                "/appInfos/INFO0/appInfoLocalizations": self.INFO_LOCS})
+        self.assertEqual([i["id"] for i in client.get("/apps/APP1/appInfos")["data"]], ["INFO-OLD", "INFO0"])
+        client.post("/appStoreVersions", {"data": {"attributes": {"platform": "IOS", "versionString": "7.2"}}})
+        infos = client.get("/apps/APP1/appInfos")["data"]
+        self.assertEqual([i["id"] for i in infos], ["INFO-OLD", "INFO0", ios_plan.PLAN_APP_INFO_ID])
+        self.assertEqual(asc_release.app_info_states(infos[-1]), {"PREPARE_FOR_SUBMISSION"})
+        path = f"/appInfos/{ios_plan.PLAN_APP_INFO_ID}/appInfoLocalizations?filter%5Blocale%5D=en-US&limit=1"
+        row = client.get(path)["data"][0]
+        # Its own localization (never the one on sale), starting from the text on sale.
+        self.assertEqual(row["id"], f"{ios_plan.PLAN_APP_INFO_ID}-en-US")
+        self.assertEqual(row["attributes"]["subtitle"], "Macros, AI Coach & Workouts")
+        self.assertTrue(client.approximate)
+        client.patch(f"/appInfoLocalizations/{row['id']}", {"data": {"attributes": {"subtitle": "Food Scanner"}}})
+        self.assertEqual(client.get(path)["data"][0]["attributes"]["subtitle"], "Food Scanner")
+        self.assertEqual(client.writes[-1]["summary"], "subtitle 27 → 12 chars")
+        self.assertIn("/appInfos/INFO0/appInfoLocalizations?filter%5Blocale%5D=en-US&limit=1", self.transport.paths)
+        self.assertFalse([p for p in self.transport.paths if "plan-" in p], "virtual ids are never sent")
+
     def test_screenshot_sets_and_screenshots(self) -> None:
         client = self.client(**{"/appStoreVersionLocalizations/LOC9/appScreenshotSets": {"data": [
             {"id": "SET1", "attributes": {"screenshotDisplayType": "APP_IPHONE_67"}}]},
@@ -479,6 +523,7 @@ class StorePlanTests(unittest.TestCase):
         writes = [(w["method"], w["path"]) for w in result["writes"]]
         self.assertEqual(writes, [
             ("PATCH", "/appStoreVersionLocalizations/LOC1"),
+            ("PATCH", "/appInfoLocalizations/LOC-INFO1"),
             ("PATCH", "/appStoreVersions/V1/relationships/build"),
             ("PATCH", "/appStoreVersions/V1"),
             ("POST", "/reviewSubmissions"),
@@ -490,6 +535,60 @@ class StorePlanTests(unittest.TestCase):
         self.assertIn("set releaseType AFTER_APPROVAL", out)
         self.assertIn("build selection simulated", out)
         self.assertIn("store-plan: CLEAN", out)
+
+    # The synthetic APPSTORE.md's version fields, as App Store Connect would hold them.
+    SAME_TEXT = {"description": "A synthetic description.\n\nIt has two paragraphs.", "keywords": "food,tracker,calories",
+                 "promotionalText": "A synthetic promotional text for tests.", "marketingUrl": "https://example.com",
+                 "supportUrl": "https://example.com/support"}
+
+    def test_the_subtitle_is_planned_on_the_versions_app_info(self) -> None:
+        fake = PlanAsc(live_text=self.SAME_TEXT, live_info={"subtitle": "Macros, AI Coach & Workouts"})
+        code, out, result = self.plan({"IOS_UPLOAD_LISTING": "true"}, fake)
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(w["method"], w["path"], w["summary"]) for w in result["writes"]],
+                         [("PATCH", "/appInfoLocalizations/LOC-INFO1", "subtitle 27 → 16 chars")])
+        lines = out.splitlines()
+        self.assertIn("  PATCH /appInfoLocalizations/LOC-INFO1  update the app info localization: subtitle 27 → 16 chars",
+                      lines)
+        self.assertIn("   |   updated app info localization (en-US): subtitle", lines)
+        self.assertEqual(lines[-1], "store-plan: CLEAN")
+        self.assertFalse([path for _, path in fake.calls if path.startswith("/appInfos/INFO0/")],
+                         "the app info on sale is never read for the subtitle")
+        same = PlanAsc(live_text=self.SAME_TEXT, live_info={"subtitle": "Track it with AI"})
+        code, out, result = self.plan({"IOS_UPLOAD_LISTING": "true"}, same)
+        self.assertEqual(result["writes"], [])
+        self.assertIn("   |   app info subtitle (en-US) already matches the repository", out.splitlines())
+        self.assertIn("writes a tag run would make: none", out.splitlines())
+
+    def test_a_created_version_plans_the_subtitle_on_its_own_app_info(self) -> None:
+        on_sale = {"id": "INFO0", "attributes": {"state": "READY_FOR_DISTRIBUTION", "appStoreState": "READY_FOR_SALE"}}
+        fake = PlanAsc(versions=[("7.1.2", "READY_FOR_SALE")], app_infos=[on_sale], live_text=self.SAME_TEXT)
+        fake.info_text["INFO0"] = {"subtitle": "Macros, AI Coach & Workouts"}
+        code, out, result = self.plan({"IOS_CREATE_VERSION": "true", "IOS_UPLOAD_LISTING": "true"}, fake)
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(w["method"], w["path"], w["summary"]) for w in result["writes"]], [
+            ("POST", "/appStoreVersions", "{platform: IOS, versionString: 7.2}"),
+            ("PATCH", f"/appInfoLocalizations/{ios_plan.PLAN_APP_INFO_ID}-en-US", "subtitle 27 → 16 chars"),
+        ])
+        self.assertIn("(approximate: new version)", out)
+        self.assertEqual(out.splitlines()[-1], "store-plan: CLEAN")
+        self.assertEqual(fake.info_text["INFO0"], {"subtitle": "Macros, AI Coach & Workouts"})
+
+    def test_an_over_long_subtitle_is_a_local_problem(self) -> None:
+        from store_release.text import listing  # noqa: PLC0415
+
+        long_doc = self.app.root / "APPSTORE-long-subtitle.md"
+        long_doc.write_text((self.app.root / "APPSTORE.md").read_text().replace("Track it with AI", "x" * 31))
+        self.addCleanup(long_doc.unlink)
+        fake = PlanAsc(live_info={"subtitle": "Macros, AI Coach & Workouts"})
+        with mock.patch.object(listing, "IOS_MARKDOWN", long_doc.name):
+            code, out, result = self.plan({"IOS_UPLOAD_LISTING": "true"}, fake)
+        self.assertEqual(code, 0)
+        self.assertIn("listing text: ios subtitle is 31 chars (max 30)", out)
+        self.assertIn("store step: not planned (blocked by problem 1)", out)
+        self.assertEqual(result["writes"], [])
+        self.assertFalse([path for _, path in fake.calls if "appInfo" in path])
+        self.assertEqual(out.splitlines()[-1], "store-plan: 1 PROBLEM(S)")
 
     def test_ready_for_review_with_and_without_its_draft(self) -> None:
         good = PlanAsc(state="READY_FOR_REVIEW", drafts=["MINE"], draft_items={"MINE": [version_item()]})
