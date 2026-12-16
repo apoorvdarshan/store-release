@@ -1,20 +1,47 @@
 # store-release
 
-Build, sign and release iOS and Android apps from a Git tag with reusable GitHub Actions.
-Your app keeps its store files, one TOML config and a few short workflows pinned to a
-release commit. The workflows run Python on GitHub Actions and talk directly to App Store
-Connect and Google Play. You don't need Fastlane or a Mac of your own.
+Release your iOS and Android apps to App Store Connect and Google Play from a git tag.
+store-release is a set of reusable GitHub Actions workflows plus the Python tooling they
+run: it builds, signs, verifies and uploads your app, edits the store listing, and submits
+for review, but only the steps you switch on. Your repository keeps one config file and
+three small caller workflows pinned to a release commit. No Fastlane and no Mac of your
+own: everything runs on GitHub Actions.
 
-| Trigger | What happens |
-|---|---|
-| Pull request | **Store checks** validates the config, store files and workflow pins. |
-| **Run workflow** on a release workflow | Build and validate a signed app. Preview store changes in the [read-only plan](docs/plan.md). Nothing is published. |
-| Push a matching version tag | Run the configured checks and release steps. Each store operation has its own [switch](docs/switches.md), off by default. |
+## Features
 
-**With the master switch off**, an iOS tag still creates a GitHub Release. An Android
-tag skips the build and release entirely.
-
-[Quickstart](#quickstart) · [Example apps](#used-by) · [Features](#features) · [Documentation](#documentation)
+- **App Store Connect and Google Play** from one config, for an iOS app, an Android app
+  or both. App Store Connect is driven by a hand-written client for its REST API, Google
+  Play through the Android Publisher API.
+- **Switches for every store operation** (repository variables), all off until you set
+  them: version creation, build upload, listing, What's New, screenshots, product page
+  images, review submission and release on iOS; listing, What's New, screenshots and the
+  internal, closed and production tracks on Android. An invalid value fails the run instead
+  of reading as off ([switches](docs/switches.md)).
+- **Validation runs.** **Run workflow** archives, signs, exports and validates the build
+  exactly as a release would, and uploads nothing. Only a tag push releases.
+- **A read-only store plan** on every validation run: what a tag run with the current
+  switches would change in App Store Connect, Google Play and GitHub Releases, through
+  clients that refuse every write ([plan](docs/plan.md)).
+- **Screenshots staged as RGB** without an alpha channel (App Store Connect refuses alpha
+  even when every pixel is opaque), fitted to the accepted sizes, and replaced only when
+  they differ. iPhone, iPad, **iPhone Duo** and **Apple Watch** sets;
+  Play phone frames padded to 9:16.
+- **Product page header and search results images** (App Store creative assets): checked
+  before the build, uploaded to the Asset Library once, sent to App Review in a submission
+  of their own and placed on the version when approved.
+- **Products and review drafts.** The catalog's in-app purchases and subscriptions go to
+  review with the version; the review draft is picked and checked before the first write,
+  so a re-run finishes a draft instead of creating another.
+- **Checks before builds.** Tag, version, build number, export compliance, the switches,
+  the store files and the App Store version are checked before anything is built; the
+  build waits for this run's own processed build and never substitutes an older one.
+- **Signed releases.** Android AABs and APKs are verified against your pinned upload
+  certificate, then signed with Sigstore and attested (SLSA provenance). store-release's own
+  releases are signed and attested the same way ([verification](docs/verification.md)).
+- **Safe re-runs.** Each stage is its own job, so **Re-run failed jobs** resumes where it
+  stopped ([rerun](docs/rerun.md)).
+- **Pinned and reviewable.** Your callers pin a release commit SHA; Store checks on every
+  pull request validate your store files, config and callers; Dependabot proposes updates.
 
 ## Install
 
@@ -51,36 +78,22 @@ release commit you pinned, with hash-locked requirements.
 
 ### 2. Add the config and the callers
 
-From your app's root, run the interactive setup. Choose `ios`, `android` or `all`
-when prompted. Have your app identifiers and, for Android, the SHA-256 fingerprint of
-your **upload** certificate handy.
-
-```bash
-pipx run store-release init
-```
-
-<details>
-<summary>Example: pass both platforms' settings as flags</summary>
-
-Replace the sample values and set `UPLOAD_CERT_SHA256` to the upload certificate fingerprint.
+Run `init` in your app repository:
 
 ```bash
 pipx run store-release init --platform all \
   --name "My App" \
   --bundle-id com.example.myapp --asc-app-id 1234567890 --team-id ABCDE12345 \
   --project ios/MyApp.xcodeproj \
-  --package com.example.myapp --upload-cert-sha256 "${UPLOAD_CERT_SHA256:?Set the upload certificate fingerprint}"
+  --package com.example.myapp --upload-cert-sha256 <Play upload certificate SHA-256>
 ```
-
-</details>
 
 It writes `store/store-release.toml` ([every key](docs/config.md)), the callers
 `.github/workflows/ios-release.yml`, `android-release.yml` and `store-checks.yml` pinned to
 the commit of the release it comes from, and `.github/dependabot.yml` if you have none. Leave
 out flags to be asked for them; `--platform ios` or `android` sets up one platform;
-`init --help` lists the rest. Preview the [templates](examples/templates/) for each platform, but
-use the generated callers: the templates have all-zero placeholder pins. Check the
-config and the files it references with:
+`init --help` lists the rest. The [templates](examples/templates/) show the result for
+placeholder values. Check the files with:
 
 ```bash
 pipx run store-release config check --files
@@ -91,7 +104,7 @@ Without pipx, run the same commands from a checkout of the
 
 ```bash
 git clone --depth 1 --branch vX.Y.Z https://github.com/apoorvdarshan/store-release /tmp/store-release
-python3 -I -u /tmp/store-release/run.py --app-root . init
+python3 -I -u /tmp/store-release/run.py --app-root . init --platform all --name "My App" ...
 python3 -I -u /tmp/store-release/run.py --app-root . config check --files
 ```
 
@@ -127,13 +140,9 @@ A switch that edits the store needs its config table (`IOS_UPLOAD_LISTING` needs
 
 ### 5. Validate
 
-Commit and push the setup. In **Actions**, select **iOS Release** or **Android Release**
-and choose **Run workflow**. Repeat for the other platform if you use both.
-
-Check the signed build result **and** the `store-plan` job summary. The plan can report
-problems as warnings while the job stays green. Look for `store-plan: CLEAN` and
-confirm the proposed changes match your intent before tagging. If the plan flags a
-problem, [fix it](docs/troubleshooting.md) and validate again.
+Commit, then **Run workflow** on **iOS Release** and **Android Release**. The validation
+run builds and signs exactly as a release would, uploads nothing, and its `store-plan` job
+prints what a tag run would change. Fix anything it reports ([troubleshooting](docs/troubleshooting.md)).
 
 ### 6. Release
 
@@ -169,44 +178,6 @@ updates:
       include: ["apoorvdarshan/store-release*"]
 ```
 
-## Features
-
-- **App Store Connect and Google Play** from one config, for an iOS app, an Android app
-  or both. App Store Connect is driven by a hand-written client for its REST API, Google
-  Play through the Android Publisher API.
-- **Switches for every store operation** (repository variables), all off until you set
-  them: version creation, build upload, listing, What's New, screenshots, product page
-  images, review submission and release on iOS; listing, What's New, screenshots and the
-  internal, closed and production tracks on Android. An invalid value fails the run instead
-  of reading as off ([switches](docs/switches.md)).
-- **Validation runs.** **Run workflow** archives, signs, exports and validates the build
-  exactly as a release would, and uploads nothing. Only a tag push releases.
-- **A read-only store plan** on every validation run: what a tag run with the current
-  switches would change in App Store Connect, Google Play and GitHub Releases, through
-  clients that refuse every write ([plan](docs/plan.md)).
-- **Screenshots staged as RGB** without an alpha channel (App Store Connect refuses alpha
-  even when every pixel is opaque), fitted to the accepted sizes, and replaced only when
-  they differ. iPhone, iPad, **iPhone Duo** and **Apple Watch** sets;
-  Play phone frames padded to 9:16.
-- **Product page header and search results images** (App Store creative assets): checked
-  before the build, uploaded to the Asset Library once, reviewed separately by
-  default and placed on the version when approved. To submit artwork with the version,
-  set `ios.creative.review_mode = "with-version"` and enable both creative uploads and
-  review submission.
-- **Products and review drafts.** The catalog's in-app purchases and subscriptions go to
-  review with the version; the review draft is picked and checked before the first write,
-  so a re-run finishes a draft instead of creating another.
-- **Checks before builds.** Tag, version, build number, export compliance, the switches,
-  the store files and the App Store version are checked before anything is built; the
-  build waits for this run's own processed build and never substitutes an older one.
-- **Signed releases.** Android AABs and APKs are verified against your pinned upload
-  certificate, then signed with Sigstore and attested (SLSA provenance). store-release's own
-  releases are signed and attested the same way ([verification](docs/verification.md)).
-- **Safe re-runs.** Each stage is its own job, so **Re-run failed jobs** resumes where it
-  stopped ([rerun](docs/rerun.md)).
-- **Pinned and reviewable.** Your callers pin a release commit SHA; Store checks on every
-  pull request validate your store files, config and callers; Dependabot proposes updates.
-
 ## How it fits together
 
 ```
@@ -218,7 +189,7 @@ your repository                                   apoorvdarshan/store-release @ 
   .github/workflows/store-checks.yml     ── calls ──► checks (pull requests)
 ```
 
-Each reusable job checks out store-release at `job.workflow_sha`, so the workflow and the Python it
+Every job checks out store-release at `job.workflow_sha`, so the workflow and the Python it
 runs are always the commit you pinned and reviewed ([workflows](docs/workflows.md)).
 
 ## Verifying store-release
@@ -249,8 +220,8 @@ app's own signed files: [verification](docs/verification.md).
 
 - **Nothing reaches a store unless its switch is on.** Missing means off; an invalid value
   fails the run, even with the master switch off.
-- **Checks before builds.** Preflight checks catch invalid versions, switches and store files
-  before the build. A manual release workflow never publishes to a store.
+- **Checks before builds.** Everything that can fail runs before anything is built or
+  uploaded; a manual run never uploads.
 - **One pinned commit.** Every job checks out store-release at `job.workflow_sha`, so the
   workflow YAML and the Python it runs are the commit you pinned and reviewed.
 - **Least privilege.** Explicit secret mapping (never `secrets: inherit`), explicit
