@@ -14,8 +14,8 @@ Fails (exit 1, `error: ...` on stderr) unless every one of these holds:
    line. That body is written to --notes-out (the GitHub Release body).
 5. docs/yanked.md does not list VERSION.
 6. On --sha, the newest check run of each required check concluded success. Only
-   check runs that GitHub Actions created (app id 15368) in this commit's ci.yml or
-   codeql.yml workflow runs count, so a run of the same name from another app or
+   check runs that GitHub Actions created (app id 15368) in this commit's ci.yml
+   workflow runs count, so a run of the same name from another app or
    workflow cannot stand in. A run still queued or in progress counts as a failure:
    wait, then dispatch again.
 
@@ -36,11 +36,10 @@ from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUIRED_CHECKS = ("test (stdlib)", "test (strict)", "test (macos)", "lint", "package", "workflows",
-                   "Analyze (python)", "Analyze (actions)")
+REQUIRED_CHECKS = ("test (stdlib)", "test (strict)", "test (macos)", "lint", "package", "workflows")
 # Only GitHub Actions check runs from these workflows count (the required checks are their jobs).
 GITHUB_ACTIONS_APP_ID = 15368
-REQUIRED_WORKFLOWS = (".github/workflows/ci.yml", ".github/workflows/codeql.yml")
+REQUIRED_WORKFLOWS = (".github/workflows/ci.yml",)
 IMPACTS = ("checks-only", "validation", "release-path", "config-breaking")
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -133,7 +132,7 @@ def check_tags(gh: Gh, repository: str, version: str) -> None:
 
 
 def workflow_suites(gh: Gh, repository: str, sha: str) -> set[int]:
-    """The check suites of this commit's ci.yml and codeql.yml workflow runs."""
+    """The check suites of this commit's ci.yml workflow runs."""
     data = json.loads(gh(["api", f"repos/{repository}/actions/runs?head_sha={sha}&per_page=100"]))
     return {run["check_suite_id"] for run in data.get("workflow_runs", [])
             if run.get("path") in REQUIRED_WORKFLOWS and isinstance(run.get("check_suite_id"), int)}

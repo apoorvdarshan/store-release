@@ -1547,8 +1547,7 @@ FORBIDDEN = ("calorietracker", "fudai", "FudAI", "Fud AI", "6758935726", "23RV7F
 # The apps that run on store-release (examples/<app>/): none of their identities may reach the shared code.
 USED_BY = ("fud-ai", "scowld", "verceltics", "abysm", "pcm-notes", "quit-all")
 # store-release's own CI, release and probe workflows name its repository and the canary app by design.
-OWN_WORKFLOWS = ("ci.yml", "codeql.yml", "dependency-review.yml", "fuzz.yml", "probe-inner.yml", "probe-rerun.yml",
-                 "release.yml", "scorecard.yml")
+OWN_WORKFLOWS = ("ci.yml", "probe-inner.yml", "probe-rerun.yml", "release.yml")
 # The one place the package names its own repository: the default for callers render and init.
 OWN_REPOSITORY_LINE = 'DEFAULT_REPOSITORY = "apoorvdarshan/store-release"'
 

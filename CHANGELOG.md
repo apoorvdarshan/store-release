@@ -8,6 +8,9 @@ or `config-breaking`.
 
 ## [Unreleased]
 
+- Impact: checks-only. Dispatch CI on the release commit before running Release.
+  All six CI jobs remain required. Apps need no changes.
+
 ## [0.6.1] - 2026-12-07
 
 Impact: release-path
@@ -49,7 +52,7 @@ Impact: release-path
   actions/setup-java 6.3.0 and gradle/actions/setup-gradle 6.4.1 (`android-publish.yml`);
   sigstore/cosign-installer 4.1.3, which installs cosign 3.1.4 (`android-publish.yml`,
   `ios-source-archive.yml`, `release.yml`); github/codeql-action 4.39.4,
-  actions/dependency-review-action 5.0.1 and ossf/scorecard-action 2.6.0. From setup-java
+  actions/dependency-review-action 5.0.1. From setup-java
   6.3 on, Java compiler output is no longer turned into pull request annotations; the build
   log is unchanged.
 

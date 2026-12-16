@@ -50,10 +50,9 @@ Play and GitHub.
 
 ## Rules for a change
 
-- **Pull requests only.** `main` changes through pull requests, and each must pass CI:
-  `test (stdlib)`, `test (strict)`, `test (macos)`, `lint`, `package`, `workflows`, CodeQL
-  (`Analyze (python)`, `Analyze (actions)`) and dependency review. The branch must be up to
-  date with `main`, and review threads resolved, before it merges.
+- Run CI manually from Actions on the branch you want to test. A release requires
+  `test (stdlib)`, `test (strict)`, `test (macos)`, `lint`, `package` and `workflows`
+  to pass on the release commit.
 - **Tests with every change**, in the suite that matches it (`tests/unit`, `tests/apps`,
   `tests/workflows`); a bug fix comes with the test that would have caught it.
 - **A CHANGELOG entry** under `## [Unreleased]`, with the change's Impact

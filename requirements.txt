@@ -1,7 +1,6 @@
 # Installed in release workflows only when store upload gates are enabled.
-# Hash-locked for OpenSSF Scorecard PinnedDependencies (install with --require-hashes).
-# Top-level pins match dependency-review; regenerate with:
-#   pip-compile requirements-store.in --generate-hashes -o requirements-store.txt
+# Install with --require-hashes. Regenerate with:
+#   pip-compile requirements.in --generate-hashes -o requirements.txt
 #
 certifi==2026.10.19 \
     --hash=sha256:035c1e85572b141bf1c3a3eff0e33a8eb74917522f2559075ff8d2fea780a1ae \

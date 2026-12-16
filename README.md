@@ -1,8 +1,5 @@
 # store-release
 
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/15750/badge)](https://www.bestpractices.dev/projects/15750)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/apoorvdarshan/store-release/badge)](https://scorecard.dev/viewer/?uri=github.com/apoorvdarshan/store-release)
-
 Release your iOS and Android apps to App Store Connect and Google Play from a git tag.
 store-release is a set of reusable GitHub Actions workflows plus the Python tooling they
 run: it builds, signs, verifies and uploads your app, edits the store listing, and submits

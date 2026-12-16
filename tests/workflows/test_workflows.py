@@ -119,9 +119,12 @@ def only_job(data: dict) -> tuple[str, dict]:
 
 
 class ReusableWorkflowTests(unittest.TestCase):
-    def test_the_ten_files(self) -> None:
+    def test_ci_triggers(self) -> None:
+        self.assertEqual(set(load("ci.yml")["on"]), {"workflow_dispatch", "workflow_call"})
+
+    def test_app_workflows(self) -> None:
         reusable = sorted(p.name for p in WORKFLOWS.glob("*.yml") if "workflow_call" in load(p.name)["on"]
-                          and not p.name.startswith("probe"))
+                          and p.name != "ci.yml" and not p.name.startswith("probe"))
         self.assertEqual(reusable, sorted(INTERFACES))
 
     def test_interfaces_permissions_and_timeouts(self) -> None:

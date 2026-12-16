@@ -43,19 +43,16 @@ YANKED = """# Yanked versions
 """
 
 
-# The check suites of this commit's workflow runs: ci.yml, codeql.yml and another workflow.
-CI_SUITE, CODEQL_SUITE, OTHER_SUITE = 101, 102, 103
+# The check suites of this commit's workflow runs: ci.yml and another workflow.
+CI_SUITE, OTHER_SUITE = 101, 103
 WORKFLOW_RUNS = [
     {"id": 1, "path": ".github/workflows/ci.yml", "check_suite_id": CI_SUITE},
-    {"id": 2, "path": ".github/workflows/codeql.yml", "check_suite_id": CODEQL_SUITE},
     {"id": 3, "path": ".github/workflows/other.yml", "check_suite_id": OTHER_SUITE},
 ]
 
 
 def success(name: str, run_id: int = 1, status: str = "completed", conclusion: str | None = "success", *,
-            app: int = release_check.GITHUB_ACTIONS_APP_ID, suite: int | None = None) -> dict:
-    if suite is None:
-        suite = CODEQL_SUITE if name.startswith("Analyze (") else CI_SUITE
+            app: int = release_check.GITHUB_ACTIONS_APP_ID, suite: int = CI_SUITE) -> dict:
     return {"id": run_id, "name": name, "status": status, "conclusion": conclusion, "app": {"id": app},
             "check_suite": {"id": suite}}
 
@@ -198,7 +195,7 @@ class ReleaseCheckTests(unittest.TestCase):
         # Checks that are not required (the canary, the release job itself) are ignored.
         self.check(gh=FakeGh(runs=others + [success(names[0]), success("canary (fud-ai)", 3, conclusion="failure")]))
 
-    def test_only_github_actions_runs_of_ci_and_codeql_count(self) -> None:
+    def test_only_github_actions_runs_of_ci_count(self) -> None:
         names = release_check.REQUIRED_CHECKS
         others = [success(name) for name in names[1:]]
         # A same-named run from another GitHub App, or from another workflow of this repository, never counts.
@@ -207,8 +204,8 @@ class ReleaseCheckTests(unittest.TestCase):
                      "no suite": {**success(names[0], 9), "check_suite": None}}
         for case, run in impostors.items():
             with self.subTest(case=case):
-                self.fails(r"test \(stdlib\): no check run from \.github/workflows/ci\.yml or "
-                           r"\.github/workflows/codeql\.yml", gh=FakeGh(runs=others + [run]))
+                self.fails(r"test \(stdlib\): no check run from \.github/workflows/ci\.yml",
+                           gh=FakeGh(runs=others + [run]))
                 # Nor can it outvote the real run: the newest run that counts decides.
                 self.fails(r"test \(stdlib\): failure",
                            gh=FakeGh(runs=others + [success(names[0], 5, conclusion="failure"), run]))
@@ -217,16 +214,13 @@ class ReleaseCheckTests(unittest.TestCase):
 
     def test_the_required_checks_are_this_repositorys_jobs(self) -> None:
         ci = (TOOL_ROOT / ".github" / "workflows" / "ci.yml").read_text()
-        codeql = (TOOL_ROOT / ".github" / "workflows" / "codeql.yml").read_text()
+        self.assertEqual(release_check.REQUIRED_CHECKS,
+                         ("test (stdlib)", "test (strict)", "test (macos)", "lint", "package", "workflows"))
         for name in release_check.REQUIRED_CHECKS:
             with self.subTest(check=name):
-                if name.startswith("Analyze ("):
-                    self.assertIn("name: Analyze (${{ matrix.language }})", codeql)
-                    self.assertRegex(codeql, rf"language: \[[^\]]*\b{re.escape(name[9:-1])}\b")
-                else:
-                    self.assertRegex(ci, rf"(?m)^    name: {re.escape(name)}$")
+                self.assertRegex(ci, rf"(?m)^    name: {re.escape(name)}$")
         self.assertNotIn("canary (fud-ai)", release_check.REQUIRED_CHECKS)
-        self.assertEqual(release_check.REQUIRED_WORKFLOWS, (".github/workflows/ci.yml", ".github/workflows/codeql.yml"))
+        self.assertEqual(release_check.REQUIRED_WORKFLOWS, (".github/workflows/ci.yml",))
         for path in release_check.REQUIRED_WORKFLOWS:
             self.assertTrue((TOOL_ROOT / path).is_file(), path)
 

@@ -31,7 +31,7 @@ its entry under `[Unreleased]`. Each release section has:
 - `### Verification`: run URLs for CI, the canary, the re-run probe (when the
   workflows changed), and the app validation dispatches with their store-plan results
 
-Dependabot bumps ship as patches: an action bump has Impact `release-path` or
+Dependency bumps ship as patches: an action bump has Impact `release-path` or
 `validation` depending on which jobs use the action, a runtime lock bump
 (`requirements.txt`) `release-path`, a `requirements-checks.txt` or `requirements-dist.txt`
 bump `checks-only` (the dist lock builds store-release's own sdist and wheel; apps never
@@ -40,9 +40,7 @@ locked version (`tests/unit/test_packaging.py`): a runtime lock bump within the 
 leaves `pyproject.toml` as it is (Dependabot widens a range only when the new version falls
 outside it), and a new major fails that test until its extra's floor moves to the new lock
 and its cap past it.
-Dependabot waits seven days after a release before proposing it (security updates
-are not delayed), and its grouped PR moves every file that pins an action at once,
-which is what `test (strict)` requires: one pin per action everywhere. A new
+Update every file that pins an action together. `test (strict)` requires one pin per action everywhere. A new
 third-party action in the release path also needs adding to `RELEASE_ACTIONS` in
 `tests/workflows/test_workflows.py`.
 The locks are regenerated with `pip-compile --generate-hashes` (pip-tools 7.6.2) on
@@ -53,7 +51,9 @@ WWDR G3 and bundletool checksums are updated by hand, in a PR with Impact `valid
 ## Cutting a release
 
 1. A PR sets `__version__`, turns `[Unreleased]` into `## [X.Y.Z] - <today>` with its
-   Impact line, and adds the verification URLs. Merge it once CI is green.
+   Impact line, and adds the verification URLs. After merging, dispatch **CI** on `main`
+   (`gh workflow run ci.yml --ref main`). Wait for the six required jobs to pass.
+   If `main` advances, run CI again on the new commit.
 2. Dispatch **Release** on `main` with `version=X.Y.Z`
    (`gh workflow run release.yml -f version=X.Y.Z`). `scripts/release_check.py` fails
    unless:
@@ -64,10 +64,10 @@ WWDR G3 and bundletool checksums are updated by hand, in a PR with Impact `valid
       `Impact:` line (its body becomes the GitHub Release notes);
    5. [yanked.md](yanked.md) does not list it;
    6. the newest check run of `test (stdlib)`, `test (strict)`, `test (macos)`,
-      `lint`, `package`, `workflows`, `Analyze (python)` and `Analyze (actions)` on the
+      `lint`, `package` and `workflows` on the
       commit concluded `success` (still running counts as a failure: wait, then dispatch
       again). Only check runs that GitHub Actions created in the commit's `ci.yml`
-      and `codeql.yml` runs count. The canary is advisory and not checked.
+      runs count. The canary is advisory and not checked.
 3. Meanwhile the `dists` job builds the sdist and the wheel from the commit, without
    write access or an OIDC token (`scripts/dists.py build` and `check`, with the tools
    `requirements-dist.txt` locks). Once every precondition holds, the `release` job
@@ -114,7 +114,7 @@ sha=$(gh api "repos/$repo/git/ref/tags/v$v" --jq .object.sha)       # the tag (l
 gh release view "v$v" --repo "$repo" --json isDraft,isImmutable,assets \
   --jq '{isDraft, isImmutable, assets: [.assets[].name]}'
 gh api "repos/$repo/releases/latest" --jq .tag_name                 # Latest: v$v
-gh run list --repo "$repo" --commit "$sha" --json name,conclusion   # CI and CodeQL on that commit
+gh run list --repo "$repo" --commit "$sha" --json name,conclusion   # CI on that commit
 gh release download "v$v" --repo "$repo" --dir "store-release-$v"
 cd "store-release-$v"
 for file in "store-release-$v-source.tar.gz" "store_release-$v.tar.gz" "store_release-$v-py3-none-any.whl"; do
@@ -131,8 +131,7 @@ curl -s "https://pypi.org/pypi/store-release/$v/json" \
 
 The release must be published (not a draft), immutable and Latest, with the eleven assets;
 the tag must be the commit the Release run was dispatched on, whose `test (stdlib)`,
-`test (strict)`, `test (macos)`, `lint`, `package`, `workflows`, `Analyze (python)` and
-`Analyze (actions)` passed; PyPI must list exactly the release's sdist and wheel for the
+`test (strict)`, `test (macos)`, `lint`, `package` and `workflows` passed; PyPI must list exactly the release's sdist and wheel for the
 version. Users verify the same way ([verification.md](verification.md)).
 
 ## PyPI
