@@ -36,7 +36,7 @@ workflow. For example:
   what is uploaded or reach a secret
 - a credential (App Store Connect key, signing identity, keystore, Play service
   account) that can leak into logs, artifacts, the app checkout or an app hook
-- a write to App Store Connect, Google Play or GitHub Releases that happens with its
+- a write to App Store Connect, Google Play, GitHub Releases, npm, PyPI or a tap that happens with its
   switch off, on a validation run, or from the read-only plan
 - a release path that skips a check it claims to run (signing certificate pin,
   version and build matching, image checks, the build wait)

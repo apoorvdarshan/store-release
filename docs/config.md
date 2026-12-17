@@ -7,7 +7,7 @@ credentials are repository secrets ([secrets.md](secrets.md)); nothing in this f
 secret.
 
 Start from `run.py init` (it writes this file and the callers, see the
-[quickstart](../README.md#quickstart)) or from a [template](../examples/templates/). Check a
+[quickstart](../README.md#mobile-quickstart)) or from a [template](../examples/templates/). Check a
 file locally:
 
 ```bash

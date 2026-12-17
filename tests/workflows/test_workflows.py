@@ -1,4 +1,4 @@
-"""The ten reusable workflows and the job-setup action: interfaces, permissions, pins and shell hygiene (PyYAML)."""
+"""The reusable workflows and the job-setup action: interfaces, permissions, pins and shell hygiene (PyYAML)."""
 from __future__ import annotations
 
 import os
@@ -20,7 +20,13 @@ RELEASE_ACTIONS = {"actions/checkout", "actions/setup-python", "actions/cache", 
                    "actions/setup-java", "gradle/actions/setup-gradle", "sigstore/cosign-installer",
                    "actions/attest-build-provenance", "r0adkll/upload-google-play",
                    # v0.2.0: the source archive hand-off (Scowld) and the Android SDK packages (Verceltics).
-                   "actions/download-artifact", "android-actions/setup-android"}
+                   "actions/download-artifact", "android-actions/setup-android", "actions/setup-node"}
+PUBLISHERS = {
+    "publish-github.yml": ({"version", "artifact"}, {"contents": "write", "actions": "read"}),
+    "publish-homebrew.yml": ({"version", "tap", "path", "asset"}, {"contents": "read"}),
+    "publish-npm.yml": ({"version", "package", "artifact"}, {"contents": "read", "actions": "read", "id-token": "write"}),
+    "publish-pypi.yml": ({"version", "package", "artifact"}, {"contents": "read"}),
+}
 SCALAR_OUTPUTS = {"mode", "create_version", "build", "upload_build", "listing", "whats_new", "screenshots", "creative",
                   "submit", "public_release", "asc", "poll_seconds", "wait_minutes", "marketing_version",
                   "build_number", "tool_sha", "upload_started_at", "build_id", "github_release", "production",
@@ -125,7 +131,28 @@ class ReusableWorkflowTests(unittest.TestCase):
     def test_app_workflows(self) -> None:
         reusable = sorted(p.name for p in WORKFLOWS.glob("*.yml") if "workflow_call" in load(p.name)["on"]
                           and p.name != "ci.yml" and not p.name.startswith("probe"))
-        self.assertEqual(reusable, sorted(INTERFACES))
+        self.assertEqual(reusable, sorted(INTERFACES.keys() | PUBLISHERS.keys()))
+
+    def test_distribution_jobs_are_opt_in(self) -> None:
+        for name, (inputs, permissions) in PUBLISHERS.items():
+            with self.subTest(workflow=name):
+                data = load(name)
+                self.assertEqual(list(data["on"]), ["workflow_call"])
+                spec = data["on"]["workflow_call"]["inputs"]
+                self.assertEqual(set(spec), inputs | {"dry-run"})
+                self.assertIs(spec["dry-run"]["default"], True)
+                self.assertEqual(spec["dry-run"]["type"], "boolean")
+                for key in inputs:
+                    self.assertIs(spec[key]["required"], True)
+                job = only_job(data)[1]
+                self.assertEqual(job["permissions"], permissions)
+                self.assertLessEqual(job["timeout-minutes"], 15)
+                checkout, = [s["with"] for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@")]
+                self.assertEqual(checkout["repository"], "${{ job.workflow_repository }}")
+                self.assertEqual(checkout["ref"], "${{ job.workflow_sha }}")
+                self.assertIs(checkout["persist-credentials"], False)
+                for _, script in self.run_scripts(name):
+                    self.assertNotIn("${{", script)
 
     def test_interfaces_permissions_and_timeouts(self) -> None:
         for name, (job_id, runner, timeout, permissions, inputs, secrets, outputs) in INTERFACES.items():
@@ -187,7 +214,7 @@ class ReusableWorkflowTests(unittest.TestCase):
         for action, found in sorted(pins.items()):
             with self.subTest(action=action):
                 self.assertEqual(len(found), 1, f"{action} is pinned to {sorted(found)}; use one pin everywhere")
-        release, _ = collect_pins([(name, text) for name, text in files if name in INTERFACES or name == "action.yml"])
+        release, _ = collect_pins([(name, text) for name, text in files if name in INTERFACES or name in PUBLISHERS or name == "action.yml"])
         self.assertEqual(set(release), RELEASE_ACTIONS, "a new action in the release path needs review here")
 
     def test_the_pin_rule(self) -> None:

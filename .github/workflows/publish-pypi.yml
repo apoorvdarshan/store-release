@@ -1,0 +1,102 @@
+# PyPI only supports Trusted Publishing from the top-level caller. See docs/pypi.md.
+name: "store-release: validate PyPI distributions"
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Bare release version (X.Y.Z).
+        type: string
+        required: true
+      artifact:
+        description: Current run's artifact containing one sdist and one wheel.
+        type: string
+        required: true
+      package:
+        description: Normalized PyPI project name.
+        type: string
+        required: true
+      dry-run:
+        description: Validate and compare with PyPI without enabling the caller's publish job.
+        type: boolean
+        default: true
+    outputs:
+      publish:
+        description: True only for a validated release tag with dry-run disabled.
+        value: ${{ jobs.validate.outputs.publish }}
+      manifest:
+        description: SHA-256 binding the two distribution names and digests.
+        value: ${{ jobs.validate.outputs.manifest }}
+      tool_sha:
+        description: Exact store-release commit used for validation.
+        value: ${{ jobs.validate.outputs.tool_sha }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+      manifest: ${{ steps.check.outputs.manifest }}
+      tool_sha: ${{ steps.check.outputs.tool_sha }}
+    steps:
+      - name: Require a release tag or a manual dry run on the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          VERSION: ${{ inputs.version }}
+          ARTIFACT: ${{ inputs.artifact }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          CREATED: ${{ github.event.created }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "Invalid artifact name"; exit 1; }
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$DRY_RUN" == true &&
+                "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]; then
+            exit 0
+          fi
+          if [[ "$GITHUB_EVENT_NAME" != push || "$CREATED" != true || "$GITHUB_REF" != "refs/tags/v$VERSION" ||
+                "$GITHUB_REF_PROTECTED" != true ]]; then
+            echo "Expected creation of the protected tag vX.Y.Z"
+            exit 1
+          fi
+      - name: Check out store-release at this workflow's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .store-release
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ runner.temp }}/dists
+          digest-mismatch: error
+      - name: Check distribution identities and compare hashes with PyPI
+        id: check
+        env:
+          PACKAGE: ${{ inputs.package }}
+          VERSION: ${{ inputs.version }}
+          TOOL_SHA: ${{ job.workflow_sha }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          set -euo pipefail
+          python3 -I -u .store-release/scripts/publish_pypi.py validate "$RUNNER_TEMP/dists" \
+            --package "$PACKAGE" --version "$VERSION"
+          echo "tool_sha=$TOOL_SHA" >> "$GITHUB_OUTPUT"
+          if [[ "$DRY_RUN" == false ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi

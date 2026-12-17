@@ -19,7 +19,8 @@ from store_release.ios import release as ios_release
 TOOL_ROOT = Path(__file__).resolve().parents[2]
 DOCS = TOOL_ROOT / "docs"
 DOC_SET = ("config.md", "switches.md", "secrets.md", "workflows.md", "rerun.md", "plan.md", "verification.md",
-           "release-process.md", "yanked.md", "provenance.md", "roadmap.md", "flows.md", "troubleshooting.md")
+           "release-process.md", "yanked.md", "provenance.md", "roadmap.md", "flows.md", "troubleshooting.md",
+           "github-releases.md", "chrome.md", "npm.md", "pypi.md", "homebrew.md")
 # Every config the repository ships: the apps' examples, the non-app fixture and the templates.
 CONFIGS = tuple(sorted((TOOL_ROOT / "examples").glob("*/store-release.toml"))
                 + sorted((TOOL_ROOT / "examples" / "templates").glob("*/store-release.toml")))
@@ -28,7 +29,8 @@ READERS = ("raw", "str", "bool", "int", "enum", "list", "path", "table")
 WORKFLOWS = TOOL_ROOT / ".github" / "workflows"
 REUSABLE = ("ios-prepare.yml", "ios-build.yml", "ios-wait-for-build.yml", "ios-app-store-connect.yml",
             "ios-source-archive.yml", "ios-github-release.yml", "ios-store-plan.yml", "android-gates.yml",
-            "android-publish.yml", "android-store-plan.yml", "checks.yml")
+            "android-publish.yml", "android-store-plan.yml", "checks.yml", "publish-github.yml",
+            "publish-homebrew.yml", "publish-npm.yml", "publish-pypi.yml")
 ROW = re.compile(r"^\| `([a-z0-9_.\[\]]+)` \|(.*)\|\s*$")
 
 

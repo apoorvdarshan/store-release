@@ -8,8 +8,36 @@ or `config-breaking`.
 
 ## [Unreleased]
 
-- Impact: checks-only. Dispatch CI on the release commit before running Release.
-  All six CI jobs remain required. Apps need no changes.
+## [0.7.0] - 2026-12-17
+
+Impact: release-path
+
+### Added
+
+- Publish tested build artifacts as a GitHub Release, with a matching stable tag
+  and SHA-256 verification. A retry checks existing assets instead of replacing them.
+- Release JavaScript packages to npm, prepare and verify Python distributions for
+  PyPI, and update a single-asset Homebrew cask or formula from a GitHub release.
+  Each guide includes a dry run and the permissions needed to publish.
+
+- Validate an extension ZIP and check or submit a Chrome Web Store release with a standalone helper.
+
+### Changed
+
+- Run store-release's CI manually on the release commit. The release workflow
+  still requires all six checks to pass.
+
+### App actions required
+
+Existing iOS and Android callers need no changes. For other projects, choose the
+[workflow for your distribution channel](https://github.com/apoorvdarshan/store-release/tree/v0.7.0#store-release)
+and pin its release commit.
+
+### Verification
+
+The [release checks](https://github.com/apoorvdarshan/store-release/actions/workflows/ci.yml)
+cover the package, mobile workflows, publishing safeguards and retry behavior.
+Registry tests use fixtures and do not publish test packages.
 
 ## [0.6.1] - 2026-12-07
 
@@ -581,7 +609,8 @@ No switch, secret or variable changes.
   migration PR, the next phase; they have not run yet. A defect they find ships as
   v0.1.1 (tags never move).
 
-[Unreleased]: https://github.com/apoorvdarshan/store-release/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/apoorvdarshan/store-release/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/apoorvdarshan/store-release/releases/tag/v0.7.0
 [0.6.1]: https://github.com/apoorvdarshan/store-release/releases/tag/v0.6.1
 [0.6.0]: https://github.com/apoorvdarshan/store-release/releases/tag/v0.6.0
 [0.5.1]: https://github.com/apoorvdarshan/store-release/releases/tag/v0.5.1

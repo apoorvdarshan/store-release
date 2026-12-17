@@ -1,0 +1,75 @@
+# Independent of the mobile release jobs. See docs/homebrew.md for the supported recipes.
+name: "store-release: Publish Homebrew"
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Stable X.Y.Z or vX.Y.Z, published as vX.Y.Z by the caller.
+        type: string
+        required: true
+      tap:
+        description: Public tap repository (owner/repo).
+        type: string
+        required: true
+      path:
+        description: Existing Casks/name.rb or Formula/name.rb in the tap.
+        type: string
+        required: true
+      asset:
+        description: Exact filename of the caller's GitHub Release asset.
+        type: string
+        required: true
+      dry-run:
+        description: Verify and preview without writing to the tap.
+        type: boolean
+        default: true
+    secrets:
+      TAP_TOKEN:
+        description: Contents write on the tap only. Required to publish.
+        required: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  publish-homebrew:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
+      (github.ref_protected && startsWith(github.ref, 'refs/tags/v') &&
+      (github.ref == format('refs/tags/v{0}', inputs.version) || github.ref == format('refs/tags/{0}', inputs.version)) &&
+      ((github.event_name == 'push' && github.event.created && !github.event.deleted) ||
+      (github.event_name == 'release' && github.event.action == 'published')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out store-release at this workflow's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .store-release
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Verify the release and update the tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_TOKEN: ${{ !inputs.dry-run && github.ref_type == 'tag' && secrets.TAP_TOKEN || '' }}
+          TAG_CREATED: ${{ github.event.created }}
+          DELETED_REF: ${{ github.event.deleted }}
+          RELEASE_ACTION: ${{ github.event.action }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_TAP: ${{ inputs.tap }}
+          INPUT_PATH: ${{ inputs.path }}
+          INPUT_ASSET: ${{ inputs.asset }}
+          INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        run: python3 -I -u .store-release/scripts/publish_homebrew.py

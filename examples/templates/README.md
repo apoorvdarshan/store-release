@@ -26,4 +26,4 @@ python3 -I -u /tmp/store-release/run.py --app-root . init --platform all --name 
 ```
 
 It pins the callers to the release's commit, and every switch stays off until you set it
-([quickstart](../../README.md#quickstart)).
+([quickstart](../../README.md#mobile-quickstart)).

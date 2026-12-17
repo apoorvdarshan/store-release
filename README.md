@@ -1,13 +1,59 @@
 # store-release
 
-Release your iOS and Android apps to App Store Connect and Google Play from a git tag.
-store-release is a set of reusable GitHub Actions workflows plus the Python tooling they
-run: it builds, signs, verifies and uploads your app, edits the store listing, and submits
-for review, but only the steps you switch on. Your repository keeps one config file and
-three small caller workflows pinned to a release commit. No Fastlane and no Mac of your
-own: everything runs on GitHub Actions.
+Ship an app, a package or a desktop download from GitHub Actions. Build and test once,
+then publish the same files to the channels your project uses. On a retry, the package
+workflows compare the files with the published version before uploading anything.
 
-## Features
+| What you ship | Where it goes | Start here |
+| --- | --- | --- |
+| iOS or Android app | App Store Connect, Google Play and GitHub Releases | [Mobile quickstart](#mobile-quickstart) |
+| CLI or desktop download | GitHub Release with a version tag and verified assets | [GitHub Releases](docs/github-releases.md) |
+| JavaScript package | npm | [npm](docs/npm.md) |
+| Python package | PyPI | [PyPI](docs/pypi.md) |
+| Chrome extension | Chrome Web Store | [Chrome Web Store](docs/chrome.md) |
+| macOS app or command-line tool | Your Homebrew tap | [Homebrew](docs/homebrew.md) |
+
+For a complete example, copy the [GitHub and npm workflow](examples/packages/npm-release.yml),
+replace `FULL_SHA` and `@example/widget`, then follow the [npm setup](docs/npm.md).
+
+## Start with an artifact
+
+For example, a CLI can ship a tarball to GitHub and npm, or a Mac app can publish a
+signed disk image to GitHub and then update a Homebrew cask. Each destination gets a
+separate job so you can retry just the part that failed.
+
+```text
+                              ┌─ GitHub Release ── Homebrew tap
+test → build → upload artifact ┤
+                              └─ npm or PyPI
+```
+
+For packages and downloads, keep your existing build job. Add a job like this to a
+manual release workflow on the default branch. Change the version and artifact name
+to match your build, and replace `FULL_SHA` with the commit from the
+[release](https://github.com/apoorvdarshan/store-release/releases).
+
+```yaml
+# Under jobs: build has already tested and uploaded an artifact named cli.
+github-release:
+  needs: build
+  permissions:
+    contents: write
+    actions: read
+  uses: apoorvdarshan/store-release/.github/workflows/publish-github.yml@FULL_SHA
+  with:
+    version: '1.2.3'
+    artifact: cli
+    dry-run: true
+```
+
+Start with a dry run. Use `dry-run: false` only for an authorized release.
+Homebrew and PyPI publication require a protected version tag. PyPI also requires
+the upload job to run in your own workflow.
+The guides above cover authentication, the artifact format and retry behavior.
+These jobs run from the pinned GitHub repository. The Python CLI below is for mobile apps.
+
+## Mobile features
 
 - **App Store Connect and Google Play** from one config, for an iOS app, an Android app
   or both. App Store Connect is driven by a hand-written client for its REST API, Google
@@ -43,7 +89,7 @@ own: everything runs on GitHub Actions.
 - **Pinned and reviewable.** Your callers pin a release commit SHA; Store checks on every
   pull request validate your store files, config and callers; Dependabot proposes updates.
 
-## Install
+## Install the mobile CLI
 
 The `store-release` command, the same CLI the workflows run, is on
 [PyPI](https://pypi.org/project/store-release/) for Python 3.11 or later:
@@ -62,7 +108,7 @@ what the other commands import: `store-release[ios]` (PyJWT, for App Store Conne
 a checkout of the release (below). Your workflows never install the package: they run the
 release commit you pinned, with hash-locked requirements.
 
-## Quickstart
+## Mobile quickstart
 
 ### 1. Check your app
 
@@ -178,7 +224,7 @@ updates:
       include: ["apoorvdarshan/store-release*"]
 ```
 
-## How it fits together
+## How the mobile workflows fit together
 
 ```
 your repository                                   apoorvdarshan/store-release @ <release sha>
@@ -216,7 +262,7 @@ Tags are created only by the Release workflow after CI passed, and never move; y
 checks fail unless your pin is the commit its `# vX.Y.Z` tag points at. Verifying your
 app's own signed files: [verification](docs/verification.md).
 
-## Safety model
+## Mobile safety model
 
 - **Nothing reaches a store unless its switch is on.** Missing means off; an invalid value
   fails the run, even with the master switch off.
@@ -235,6 +281,11 @@ app's own signed files: [verification](docs/verification.md).
 
 | Page | What it covers |
 |---|---|
+| [GitHub Releases](docs/github-releases.md) | version tags, files and digest checks |
+| [npm](docs/npm.md) | JavaScript tarballs and authentication |
+| [PyPI](docs/pypi.md) | distribution checks and the caller's Trusted Publishing job |
+| [Chrome Web Store](docs/chrome.md) | check an extension ZIP and submit it for review |
+| [Homebrew](docs/homebrew.md) | single-asset formula and cask updates |
 | [config.md](docs/config.md) | every key of `store/store-release.toml`, with types, defaults and examples |
 | [secrets.md](docs/secrets.md) | each secret, how to get it, and which workflow uses it |
 | [switches.md](docs/switches.md) | every repository variable and what it turns on |

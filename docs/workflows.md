@@ -1,5 +1,11 @@
 # Reusable workflows
 
+For downloads and packages, see [GitHub Releases](github-releases.md), [npm](npm.md),
+[PyPI](pypi.md) and [Homebrew](homebrew.md). These workflows use the caller's
+build artifacts or published release. They do not require a mobile config.
+
+## Mobile apps
+
 Eleven single-job reusable workflows (`on: workflow_call`). An app calls them from three
 thin caller workflows that `run.py init` or `run.py callers render` writes from its config
 ([templates](../examples/templates/)); each caller job calls exactly one of them, so

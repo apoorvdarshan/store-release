@@ -17,7 +17,7 @@ caller check keep the mappings exact.
 Each one comes from the repository secret of the same name, unless the app's config names
 another ([below](#other-repository-secret-names)).
 
-Every job that uses a secret first checks that it is set (as a boolean, `secrets.X != ''`;
+Every mobile job that uses a secret first checks that it is set (as a boolean, `secrets.X != ''`;
 the value is never read for this) and names any that is missing.
 
 ## What an app needs
@@ -143,6 +143,10 @@ workflow declares.
 | `android-publish.yml` | `PLAY_SERVICE_ACCOUNT_JSON` | no | checked when a listing, screenshot or track switch is on: Play listing, uploads, track read-back |
 | `android-store-plan.yml` | `PLAY_SERVICE_ACCOUNT_JSON` | no | the read-only plan; without it the Play part is skipped |
 | `checks.yml` | none | | |
+| `publish-github.yml` | none | | Uses the caller's built-in token for releases. |
+| `publish-homebrew.yml` | `TAP_TOKEN` | on publication | Write access only to the [tap](homebrew.md). |
+| `publish-npm.yml` | `NPM_TOKEN` | optional | Use only when [npm trusted publishing](npm.md) is unavailable. |
+| `publish-pypi.yml` | none | | The [caller](pypi.md) uses OIDC for the actual upload. |
 
 The key and issuer IDs are set only on the steps that need them; `altool` receives them on
 its command line, the one place an ID is in an argv. Failure logs are redacted
